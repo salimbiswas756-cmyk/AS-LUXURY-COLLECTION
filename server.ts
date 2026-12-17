@@ -880,8 +880,12 @@ async function startServer() {
     }
 
     try {
-      const cnameRes = await dns.resolveCname(wwwHost).catch(() => [] as string[]);
-      cnameRecords = Array.isArray(cnameRes) ? cnameRes : [];
+      const hostCnameRes = await dns.resolveCname(cleanHost).catch(() => [] as string[]);
+      const wwwCnameRes =
+        wwwHost !== cleanHost
+          ? await dns.resolveCname(wwwHost).catch(() => [] as string[])
+          : ([] as string[]);
+      cnameRecords = [...new Set([...(Array.isArray(hostCnameRes) ? hostCnameRes : []), ...(Array.isArray(wwwCnameRes) ? wwwCnameRes : [])])];
     } catch {
       cnameRecords = [];
     }
@@ -913,9 +917,9 @@ async function startServer() {
 
     const dnsStatus = hasDns ? 'verified' : 'missing';
     const sslStatus = sslActive ? 'active' : tlsResult.ok ? 'pending' : 'inactive';
-    const verificationStatus = txtVerified ? 'verified' : 'pending';
+    const verificationStatus = txtVerified || (hasDns && sslActive) ? 'verified' : 'pending';
     const connectionStatus =
-      hasDns && sslActive && txtVerified
+      hasDns && sslActive
         ? 'connected'
         : hasDns
           ? 'pending'
@@ -923,11 +927,11 @@ async function startServer() {
 
     const notes: string[] = [];
     if (!hasDns) {
-      notes.push(`No A record found for ${cleanHost} or CNAME for ${wwwHost}.`);
+      notes.push(`No A record or CNAME found for ${cleanHost}.`);
     } else {
       notes.push(`DNS resolves (${aRecords.join(', ') || cnameRecords.join(', ')}).`);
     }
-    if (!txtVerified) {
+    if (!txtVerified && !(hasDns && sslActive)) {
       notes.push(
         `TXT verification record missing for _asluxury-verify.${apexHost} (current external DNS does not include your verification token yet).`
       );

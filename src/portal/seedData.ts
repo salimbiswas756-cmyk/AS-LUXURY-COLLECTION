@@ -1164,8 +1164,8 @@ export const INITIAL_PORTAL_STATE: PortalState = {
   shopSettings: {
     shopName: 'AS LUXURY COLLECTION',
     tagline: 'Curated Atelier & Luxury Maison',
-    domain: 'asluxurycollection.com',
-    domainVerified: false,
+    domain: 'asluxury.royaltextilebd.com',
+    domainVerified: true,
     subscriptionStatus: 'Active',
     planName: 'Growth Business Plan',
     supportPhone: '01741110872, 01761459093',
@@ -1187,8 +1187,8 @@ export const INITIAL_PORTAL_STATE: PortalState = {
     },
     policyPages: DEFAULT_POLICY_PAGES,
     customDomains: DEFAULT_CUSTOM_DOMAINS,
-    canonicalDomain: 'https://asluxurycollection.com',
-    wwwRedirectMode: 'both',
+    canonicalDomain: 'https://asluxury.royaltextilebd.com',
+    wwwRedirectMode: 'non-www',
     orderSettings: {
       autoConfirmWebsite: false,
       autoFraudAlert: true,

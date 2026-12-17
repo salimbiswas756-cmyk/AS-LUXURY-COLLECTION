@@ -117,10 +117,34 @@ function extractLandingSlugFromUrl(): string | null {
   return querySlug ? querySlug.toLowerCase() : null;
 }
 
+function isAdminEntryUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const path = window.location.pathname.toLowerCase();
+  return (
+    params.get('admin') === '1' ||
+    params.get('portal') === '1' ||
+    path === '/admin' ||
+    path.startsWith('/admin/')
+  );
+}
+
+function isLivePublicHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return (
+    host !== 'localhost' &&
+    host !== '127.0.0.1' &&
+    !host.endsWith('.run.app')
+  );
+}
+
 function isPublicCustomerQuery(): boolean {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
-  return params.get('view') === 'customer';
+  if (params.get('view') === 'customer') return true;
+  // Live custom / Render domains always open the clean customer storefront unless ?admin=1 or /admin is used
+  return isLivePublicHost() && !isAdminEntryUrl();
 }
 
 function getCategoryTabStyle(category: string, active: boolean): string {
@@ -1670,7 +1694,13 @@ const PortalShell: React.FC = () => {
   );
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    initialLanding ? 'landing-live' : isPublicCustomerQuery() ? 'storefront' : 'portal'
+    initialLanding
+      ? 'landing-live'
+      : isAdminEntryUrl()
+        ? 'portal'
+        : isPublicCustomerQuery()
+          ? 'storefront'
+          : 'portal'
   );
   const [activePage, setActivePage] = useState<PortalPageId>('dashboard');
   const [activeLanding, setActiveLanding] = useState<LandingPage | null>(() => initialLanding);
@@ -1739,7 +1769,7 @@ const PortalShell: React.FC = () => {
     }
   }, [darkMode, viewMode]);
 
-  // Listen to browser Back/Forward for unique /lp/<slug> routes
+  // Listen to browser Back/Forward for unique /lp/<slug> and /admin routes
   useEffect(() => {
     const handlePopState = () => {
       const slug = extractLandingSlugFromUrl();
@@ -1750,6 +1780,10 @@ const PortalShell: React.FC = () => {
           setViewMode('landing-live');
           return;
         }
+      }
+      if (isAdminEntryUrl()) {
+        setViewMode('portal');
+        return;
       }
       setViewMode('storefront');
     };
@@ -1995,6 +2029,7 @@ const PortalShell: React.FC = () => {
           onAddToBag={handleAddCartItem}
           onOpenCartDrawer={handleOpenSharedCart}
           cartCount={totalSharedBagCount}
+          isPublicCustomerView={isPublicCustomerQuery()}
         />
         {sharedDrawers}
       </>

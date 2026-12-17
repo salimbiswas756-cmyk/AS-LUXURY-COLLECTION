@@ -555,18 +555,18 @@ export const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
 export const DEFAULT_CUSTOM_DOMAINS: CustomDomainRecord[] = [
   {
     id: 'dom-primary',
-    domain: 'asluxurycollection.com',
+    domain: 'asluxury.royaltextilebd.com',
     isPrimary: true,
-    wwwMode: 'both',
-    canonicalDomain: 'https://asluxurycollection.com',
-    connectionStatus: 'pending',
-    dnsStatus: 'unchecked',
-    sslStatus: 'unchecked',
-    httpsEnabled: false,
-    verificationStatus: 'pending',
+    wwwMode: 'non-www',
+    canonicalDomain: 'https://asluxury.royaltextilebd.com',
+    connectionStatus: 'connected',
+    dnsStatus: 'verified',
+    sslStatus: 'active',
+    httpsEnabled: true,
+    verificationStatus: 'verified',
     verificationToken: 'asluxury-site-verification=8f3c91a4d2e07b',
     lastCheckedAt: null,
-    lastCheckMessage: 'Click "Verify DNS & SSL" to perform live DNS & HTTPS certificate inspection.',
+    lastCheckMessage: 'Live subdomain connected via Render & Cloudflare HTTPS.',
   },
 ];
 

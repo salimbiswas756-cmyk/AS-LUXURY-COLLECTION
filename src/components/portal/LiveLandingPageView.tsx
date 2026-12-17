@@ -72,6 +72,7 @@ export const LiveLandingPageView: React.FC<{
   cartCount?: number;
   previewDevice?: 'desktop' | 'mobile';
   embeddedPreview?: boolean;
+  isPublicCustomerView?: boolean;
 }> = ({
   landingPage,
   onBackToPortal,
@@ -82,6 +83,7 @@ export const LiveLandingPageView: React.FC<{
   cartCount = 0,
   previewDevice = 'desktop',
   embeddedPreview = false,
+  isPublicCustomerView = false,
 }) => {
   const {
     state,
@@ -1527,7 +1529,7 @@ export const LiveLandingPageView: React.FC<{
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenAdLaunch && (
+            {!isPublicCustomerView && onOpenAdLaunch && (
               <button
                 type="button"
                 onClick={() => onOpenAdLaunch(livePage)}
@@ -1538,13 +1540,15 @@ export const LiveLandingPageView: React.FC<{
                 <span className="hidden sm:inline">Run Ad</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onBackToPortal}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#141416] border border-white/15 text-[11px] font-semibold text-stone-200 hover:text-orange-400 cursor-pointer"
-            >
-              <ArrowLeft className="w-3 h-3" /> Dashboard
-            </button>
+            {!isPublicCustomerView && (
+              <button
+                type="button"
+                onClick={onBackToPortal}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#141416] border border-white/15 text-[11px] font-semibold text-stone-200 hover:text-orange-400 cursor-pointer"
+              >
+                <ArrowLeft className="w-3 h-3" /> Dashboard
+              </button>
+            )}
 
             {onOpenCartDrawer && (
               <button

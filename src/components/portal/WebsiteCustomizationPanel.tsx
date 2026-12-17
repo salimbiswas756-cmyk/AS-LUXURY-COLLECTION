@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { usePortalStore } from '../../portal/usePortalStore';
 import { WebsiteMediaItem, WebsiteSettings } from '../../portal/types';
-import { compressImageFile, readVideoFileAsDataUrl } from '../../utils/mediaUtils';
+import {
+  compressImageFile,
+  isUploadedVideoRef,
+  readVideoFileAsDataUrl,
+} from '../../utils/mediaUtils';
 import { SmartVideoPlayer } from '../SmartVideoPlayer';
 
 const PRESET_IMAGES = [
@@ -33,6 +37,14 @@ export const WebsiteCustomizationPanel: React.FC<{ onVisitWebsite: () => void }>
     heroImage:
       state.websiteSettings.heroImage || '/src/assets/images/hero_royal_atelier_1797242969896.jpg',
     heroVideoUrl: state.websiteSettings.heroVideoUrl || '',
+    secondaryBannerMediaType: state.websiteSettings.secondaryBannerMediaType || 'image',
+    secondaryBannerImage:
+      state.websiteSettings.secondaryBannerImage ||
+      '/src/assets/images/hero_luxury_campaign_1797063883209.jpg',
+    secondaryBannerVideoUrl: state.websiteSettings.secondaryBannerVideoUrl || '',
+    secondaryBannerTitle:
+      state.websiteSettings.secondaryBannerTitle || 'এক্সক্লুসিভ ডিসকাউন্ট ও ফ্ল্যাশ অফার',
+    secondaryBannerCta: state.websiteSettings.secondaryBannerCta || 'অফার দেখুন',
     atelierMediaType: state.websiteSettings.atelierMediaType || 'image',
     atelierImage:
       state.websiteSettings.atelierImage || '/src/assets/images/product_panjabi_set_1797242972843.jpg',
@@ -302,11 +314,11 @@ export const WebsiteCustomizationPanel: React.FC<{ onVisitWebsite: () => void }>
               </div>
               <input
                 type="text"
-                value={ws.heroVideoUrl?.startsWith('data:video/') ? '' : ws.heroVideoUrl || ''}
+                value={isUploadedVideoRef(ws.heroVideoUrl) ? '' : ws.heroVideoUrl || ''}
                 onChange={(e) => setWs({ ...ws, heroVideoUrl: e.target.value })}
                 placeholder={
-                  ws.heroVideoUrl?.startsWith('data:video/')
-                    ? 'Uploaded MP4 from device (or paste YouTube/MP4 link to replace)'
+                  isUploadedVideoRef(ws.heroVideoUrl)
+                    ? '✓ Uploaded video saved from device (or paste YouTube/MP4 link to replace)'
                     : 'Paste YouTube, Facebook Video, or .mp4 URL...'
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
@@ -449,11 +461,11 @@ export const WebsiteCustomizationPanel: React.FC<{ onVisitWebsite: () => void }>
               </div>
               <input
                 type="text"
-                value={ws.atelierVideoUrl?.startsWith('data:video/') ? '' : ws.atelierVideoUrl || ''}
+                value={isUploadedVideoRef(ws.atelierVideoUrl) ? '' : ws.atelierVideoUrl || ''}
                 onChange={(e) => setWs({ ...ws, atelierVideoUrl: e.target.value })}
                 placeholder={
-                  ws.atelierVideoUrl?.startsWith('data:video/')
-                    ? 'Uploaded MP4 from device (or paste URL to replace)'
+                  isUploadedVideoRef(ws.atelierVideoUrl)
+                    ? '✓ Uploaded video saved from device (or paste URL to replace)'
                     : 'Paste YouTube, Facebook Video, or .mp4 URL...'
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
@@ -513,6 +525,179 @@ export const WebsiteCustomizationPanel: React.FC<{ onVisitWebsite: () => void }>
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Right-Side Secondary Promo / Offer Banner Card */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#F97316]" /> Side Promo / Offer Card (ডান পাশের ব্যানার)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              হোম পেজের উপরের ডান পাশের অফার কার্ডে ছবি বা ভিডিও এবং লেখা সেট করুন।
+            </p>
+          </div>
+          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setWs({ ...ws, secondaryBannerMediaType: 'image' })}
+              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                ws.secondaryBannerMediaType !== 'video'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              Photo
+            </button>
+            <button
+              type="button"
+              onClick={() => setWs({ ...ws, secondaryBannerMediaType: 'video' })}
+              className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                ws.secondaryBannerMediaType === 'video'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              Video
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-5 aspect-[16/10] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+            {ws.secondaryBannerMediaType === 'video' && ws.secondaryBannerVideoUrl ? (
+              <SmartVideoPlayer url={ws.secondaryBannerVideoUrl} title="Secondary promo video" />
+            ) : ws.secondaryBannerImage ? (
+              <img
+                src={ws.secondaryBannerImage}
+                alt="Secondary promo preview"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                No media selected
+              </div>
+            )}
+          </div>
+
+          <div className="md:col-span-7 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Offer Card Headline</label>
+                <input
+                  type="text"
+                  value={ws.secondaryBannerTitle || ''}
+                  onChange={(e) => setWs({ ...ws, secondaryBannerTitle: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Button Label</label>
+                <input
+                  type="text"
+                  value={ws.secondaryBannerCta || ''}
+                  onChange={(e) => setWs({ ...ws, secondaryBannerCta: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+            </div>
+
+            {ws.secondaryBannerMediaType === 'video' ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold">Promo Card Video (MP4 / YouTube)</label>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 text-[11px] font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Video</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const vidRef = await readVideoFileAsDataUrl(file);
+                          setWs({
+                            ...ws,
+                            secondaryBannerMediaType: 'video',
+                            secondaryBannerVideoUrl: vidRef,
+                          });
+                          showToast(`Promo video uploaded: ${file.name}`);
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Video upload failed.');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={
+                    isUploadedVideoRef(ws.secondaryBannerVideoUrl)
+                      ? ''
+                      : ws.secondaryBannerVideoUrl || ''
+                  }
+                  onChange={(e) => setWs({ ...ws, secondaryBannerVideoUrl: e.target.value })}
+                  placeholder={
+                    isUploadedVideoRef(ws.secondaryBannerVideoUrl)
+                      ? '✓ Uploaded video saved from device (or paste link to replace)'
+                      : 'Paste YouTube / Facebook / .mp4 URL...'
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold">Promo Card Photo</label>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressImageFile(file, 1200);
+                          setWs({
+                            ...ws,
+                            secondaryBannerMediaType: 'image',
+                            secondaryBannerImage: dataUrl,
+                          });
+                          showToast(`Promo photo uploaded: ${file.name}`);
+                        } catch {
+                          showToast('Could not read selected image.');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={
+                    ws.secondaryBannerImage?.startsWith('data:image')
+                      ? ''
+                      : ws.secondaryBannerImage || ''
+                  }
+                  onChange={(e) => setWs({ ...ws, secondaryBannerImage: e.target.value })}
+                  placeholder={
+                    ws.secondaryBannerImage?.startsWith('data:image')
+                      ? '✓ Custom photo uploaded (or paste URL to replace)'
+                      : 'Paste direct image URL...'
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

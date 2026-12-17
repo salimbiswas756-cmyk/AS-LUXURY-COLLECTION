@@ -2,6 +2,11 @@ import { Product } from '../types';
 
 export type PortalPageId =
   | 'dashboard'
+  | 'admin-panel'
+  | 'admin-permissions'
+  | 'admin-staff'
+  | 'admin-excel'
+  | 'admin-system'
   | 'inbox'
   | 'create-order'
   | 'orders'
@@ -11,6 +16,7 @@ export type PortalPageId =
   | 'order-settings'
   | 'products'
   | 'analytics-overview'
+  | 'sales-report'
   | 'sales-trend'
   | 'area-map'
   | 'moderator-report'
@@ -194,6 +200,7 @@ export interface Moderator {
   phone?: string;
   initials: string;
   avatarColor: string;
+  avatarUrl?: string;
   shopName: string;
   online: boolean;
   role: 'Lead Moderator' | 'Senior Moderator' | 'Support Agent';
@@ -223,6 +230,16 @@ export interface CourierIntegration {
   webhookUrl: string;
   pickupStore?: string;
   pickupApproved?: boolean;
+  environment?: 'sandbox' | 'live';
+  storeId?: number;
+  merchantEmail?: string;
+  webhookSecret?: string;
+  defaultDeliveryType?: 48 | 12;
+  defaultItemType?: 2 | 1;
+  defaultWeightKg?: number;
+  defaultNote?: string;
+  settingsConfirmed?: boolean;
+  confirmedAt?: string;
   lastWebhookAgo: string;
   color: string;
 }
@@ -530,6 +547,11 @@ export interface WebsiteSettings {
   heroMediaType?: 'image' | 'video';
   heroImage?: string;
   heroVideoUrl?: string;
+  secondaryBannerMediaType?: 'image' | 'video';
+  secondaryBannerImage?: string;
+  secondaryBannerVideoUrl?: string;
+  secondaryBannerTitle?: string;
+  secondaryBannerCta?: string;
   atelierMediaType?: 'image' | 'video';
   atelierImage?: string;
   atelierVideoUrl?: string;

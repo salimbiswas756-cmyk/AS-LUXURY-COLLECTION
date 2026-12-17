@@ -18,7 +18,12 @@ import { usePortalStore } from '../../portal/usePortalStore';
 import { PortalProduct, StockMovementType } from '../../portal/types';
 import { ProductCategory } from '../../types';
 import { COLOR_PRESETS, getColorHex } from '../../utils/colors';
-import { compressImageFile, readVideoFileAsDataUrl } from '../../utils/mediaUtils';
+import {
+  compressImageFile,
+  isUploadedVideoRef,
+  readVideoFileAsDataUrl,
+} from '../../utils/mediaUtils';
+import { SmartVideoPlayer } from '../SmartVideoPlayer';
 import { StockInOutModal } from './StockInOutModal';
 import { AdLaunchModal, AdLaunchTarget } from './AdLaunchModal';
 import {
@@ -104,6 +109,7 @@ export const ProductsListView: React.FC = () => {
   const [stock, setStock] = useState('50');
   const [variantLabel, setVariantLabel] = useState('Size');
   const [variantsStr, setVariantsStr] = useState('S, M, L, XL');
+  const [yearsStr, setYearsStr] = useState('18-45 Years');
   const [newSizeInput, setNewSizeInput] = useState('');
   const [colorsStr, setColorsStr] = useState('');
   const [newColorInput, setNewColorInput] = useState('');
@@ -125,6 +131,7 @@ export const ProductsListView: React.FC = () => {
     setStock(String(p.stock));
     setVariantLabel(p.variantLabel || 'Size');
     setVariantsStr(p.variants.join(', '));
+    setYearsStr(p.years || '18-45 Years');
     setNewSizeInput('');
     setColorsStr((p.colors || []).join(', '));
     setNewColorInput('');
@@ -148,6 +155,7 @@ export const ProductsListView: React.FC = () => {
     setStock('40');
     setVariantLabel('Size');
     setVariantsStr('S, M, L, XL');
+    setYearsStr('18-45 Years');
     setNewSizeInput('');
     setColorsStr('Black, Navy');
     setNewColorInput('');
@@ -227,6 +235,7 @@ export const ProductsListView: React.FC = () => {
         inStock: numStock > 0,
         variantLabel: variantLabel.trim() || 'Size',
         variants: variants.length ? variants : ['Standard'],
+        years: yearsStr.trim() || 'All Ages',
         colors: colors.length ? colors : undefined,
         image,
         galleryImages: galleryImages.length ? galleryImages : undefined,
@@ -249,6 +258,7 @@ export const ProductsListView: React.FC = () => {
         inStock: numStock > 0,
         variants: variants.length ? variants : ['Standard'],
         variantLabel: variantLabel.trim() || 'Size',
+        years: yearsStr.trim() || 'All Ages',
         colors: colors.length ? colors : undefined,
         image,
         galleryImages: galleryImages.length ? galleryImages : undefined,
@@ -485,8 +495,14 @@ export const ProductsListView: React.FC = () => {
                     )}
                     <div>
                       <p className="font-bold text-slate-900 dark:text-white">{p.name}</p>
-                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span className="text-[11px] font-mono text-slate-400">{p.sku}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 text-[10px] font-semibold">
+                          {p.variantLabel || 'Size'}: {p.variants.join(', ')}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                          Years: {p.years?.trim() || 'All Ages'}
+                        </span>
                         {p.colors && p.colors.length > 0 && (
                           <span className="inline-flex items-center gap-1">
                             {p.colors.slice(0, 5).map((col) => (
@@ -823,6 +839,48 @@ export const ProductsListView: React.FC = () => {
               />
             </div>
 
+            {/* Years / Age Section */}
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold">
+                  Years / Age Group (কত বছর / বয়সের জন্য)
+                </label>
+                <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                  Shown on every product card
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                {[
+                  '18-45 Years',
+                  'All Ages',
+                  '2-3Y, 4-5Y, 6-7Y, 8-10Y',
+                  '5-12 Years',
+                  '12-18 Years',
+                  '2026 Edition',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setYearsStr(preset)}
+                    className={`px-2 py-1 rounded-md border font-semibold cursor-pointer ${
+                      yearsStr === preset
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-orange-400'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={yearsStr}
+                onChange={(e) => setYearsStr(e.target.value)}
+                placeholder="e.g. 18-45 Years or 2-3Y, 4-5Y, 6-7Y"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+            </div>
+
             {/* Colors Section */}
             <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1095,25 +1153,30 @@ export const ProductsListView: React.FC = () => {
                 </div>
                 <input
                   type="text"
-                  value={videoUrl.startsWith('data:video/') ? '' : videoUrl}
+                  value={isUploadedVideoRef(videoUrl) ? '' : videoUrl}
                   onChange={(e) => setVideoUrl(e.target.value)}
                   placeholder={
-                    videoUrl.startsWith('data:video/')
-                      ? 'Uploaded MP4 video attached (paste URL to replace)'
+                    isUploadedVideoRef(videoUrl)
+                      ? '✓ Uploaded video saved from device (paste YouTube/MP4 URL to replace)'
                       : 'Paste YouTube, Facebook Video, or .mp4 URL...'
                   }
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]"
                 />
                 {videoUrl && (
-                  <div className="flex items-center justify-between text-[11px] text-emerald-600 font-semibold">
-                    <span>✓ Product video attached</span>
-                    <button
-                      type="button"
-                      onClick={() => setVideoUrl('')}
-                      className="text-rose-500 hover:underline cursor-pointer"
-                    >
-                      Remove Video
-                    </button>
+                  <div className="space-y-2 pt-1">
+                    <div className="aspect-[16/9] max-h-44 rounded-lg overflow-hidden bg-black border border-slate-200 dark:border-slate-700">
+                      <SmartVideoPlayer url={videoUrl} title="Product video preview" />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-emerald-600 font-semibold">
+                      <span>✓ Product video attached</span>
+                      <button
+                        type="button"
+                        onClick={() => setVideoUrl('')}
+                        className="text-rose-500 hover:underline cursor-pointer"
+                      >
+                        Remove Video
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

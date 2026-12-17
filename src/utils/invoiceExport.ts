@@ -791,3 +791,302 @@ export function downloadProductReportExcel(rows: ProductReportExportRow[]): void
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Product Report');
   XLSX.writeFile(workbook, 'product-performance-report.xlsx');
 }
+
+export interface SalesReportInvoiceRow {
+  orderNumber: string;
+  dateLabel: string;
+  customerName: string;
+  customerPhone: string;
+  channel: string;
+  source: string;
+  itemsSummary: string;
+  units: number;
+  subtotalBDT: number;
+  discountBDT: number;
+  deliveryBDT: number;
+  netSalesBDT: number;
+  estProfitBDT: number;
+  status: string;
+}
+
+export interface SalesReportDailyRow {
+  dateLabel: string;
+  ordersCount: number;
+  units: number;
+  retailOrders: number;
+  wholesaleOrders: number;
+  grossSalesBDT: number;
+  discountBDT: number;
+  deliveryBDT: number;
+  netSalesBDT: number;
+  estProfitBDT: number;
+  deliveredCount: number;
+  returnedCount: number;
+}
+
+export interface SalesReportSummary {
+  periodLabel: string;
+  totalOrders: number;
+  totalUnits: number;
+  grossSalesBDT: number;
+  netConfirmedSalesBDT: number;
+  collectedCodBDT: number;
+  pendingCodBDT: number;
+  estProfitBDT: number;
+  cancelledOrReturnLossBDT: number;
+}
+
+export async function downloadSalesReportPdf(
+  rows: SalesReportInvoiceRow[],
+  summary: SalesReportSummary,
+  shopName: string
+): Promise<void> {
+  await ensureUnicodePdfFontsLoaded();
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  // Obsidian + Orange Accent Header
+  doc.setFillColor(24, 24, 27);
+  doc.rect(0, 0, pageWidth, 30, 'F');
+  doc.setFillColor(234, 88, 12);
+  doc.rect(0, 28, pageWidth, 2, 'F');
+
+  drawPdfText(doc, `${shopName || 'AS LUXURY COLLECTION'} — Easy Sales Report`, 14, 13, {
+    fontSize: 15,
+    fontStyle: 'bold',
+    color: [255, 255, 255],
+    maxWidth: pageWidth - 90,
+  });
+  drawPdfText(
+    doc,
+    `Period: ${summary.periodLabel}  |  Orders: ${summary.totalOrders}  |  Units: ${summary.totalUnits} pcs`,
+    14,
+    21.5,
+    {
+      fontSize: 9,
+      color: [226, 232, 240],
+      maxWidth: pageWidth - 90,
+    }
+  );
+  drawPdfText(doc, `Net Sales: BDT ${summary.netConfirmedSalesBDT.toLocaleString()}`, pageWidth - 14, 14, {
+    align: 'right',
+    fontSize: 12,
+    fontStyle: 'bold',
+    color: [251, 146, 60],
+  });
+  drawPdfText(doc, `Est. Profit: BDT ${summary.estProfitBDT.toLocaleString()}`, pageWidth - 14, 21.5, {
+    align: 'right',
+    fontSize: 9.5,
+    fontStyle: 'bold',
+    color: [110, 231, 183],
+  });
+
+  // Compact KPI Summary Boxes
+  const kpiY = 35;
+  const kpis = [
+    { label: 'GROSS SALES', val: `BDT ${summary.grossSalesBDT.toLocaleString()}` },
+    { label: 'COLLECTED (DELIVERED)', val: `BDT ${summary.collectedCodBDT.toLocaleString()}` },
+    { label: 'PENDING / IN-TRANSIT', val: `BDT ${summary.pendingCodBDT.toLocaleString()}` },
+    { label: 'RETURN / CANCELLED', val: `BDT ${summary.cancelledOrReturnLossBDT.toLocaleString()}` },
+  ];
+  const boxW = (pageWidth - 28 - 9) / 4;
+  kpis.forEach((k, idx) => {
+    const bx = 14 + idx * (boxW + 3);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(bx, kpiY, boxW, 13, 2, 2, 'FD');
+    drawPdfText(doc, k.label, bx + 3, kpiY + 5, {
+      fontSize: 7,
+      fontStyle: 'bold',
+      color: [100, 116, 139],
+    });
+    drawPdfText(doc, k.val, bx + 3, kpiY + 10.5, {
+      fontSize: 9.5,
+      fontStyle: 'bold',
+      color: [15, 23, 42],
+    });
+  });
+
+  const drawHeader = (startY: number) => {
+    doc.setFillColor(241, 245, 249);
+    doc.rect(14, startY, pageWidth - 28, 8.5, 'F');
+    const hdrOpts: SmartPdfTextOptions = { fontSize: 8, fontStyle: 'bold', color: [30, 41, 59] };
+    drawPdfText(doc, 'Invoice & Date', 16, startY + 5.7, hdrOpts);
+    drawPdfText(doc, 'Customer', 50, startY + 5.7, hdrOpts);
+    drawPdfText(doc, 'Channel / Source', 92, startY + 5.7, hdrOpts);
+    drawPdfText(doc, 'Products', 128, startY + 5.7, hdrOpts);
+    drawPdfText(doc, 'Qty', 188, startY + 5.7, { ...hdrOpts, align: 'right' });
+    drawPdfText(doc, 'Discount', 210, startY + 5.7, { ...hdrOpts, align: 'right' });
+    drawPdfText(doc, 'Net COD', 236, startY + 5.7, { ...hdrOpts, align: 'right' });
+    drawPdfText(doc, 'Est. Profit', 262, startY + 5.7, { ...hdrOpts, align: 'right' });
+    drawPdfText(doc, 'Status', pageWidth - 16, startY + 5.7, { ...hdrOpts, align: 'right' });
+  };
+
+  let y = 53;
+  drawHeader(y);
+  y += 13;
+
+  rows.forEach((r) => {
+    if (y > 183) {
+      doc.addPage();
+      y = 16;
+      drawHeader(y);
+      y += 13;
+    }
+    const cellOpts: SmartPdfTextOptions = { fontSize: 8, fontStyle: 'normal', color: [15, 23, 42] };
+    drawPdfText(doc, `#${r.orderNumber} · ${r.dateLabel}`, 16, y, { ...cellOpts, maxWidth: 32 });
+    drawPdfText(doc, r.customerName, 50, y, { ...cellOpts, maxWidth: 40 });
+    drawPdfText(doc, `${r.channel} · ${r.source}`, 92, y, { ...cellOpts, maxWidth: 34 });
+    drawPdfText(doc, r.itemsSummary, 128, y, { ...cellOpts, maxWidth: 52 });
+    drawPdfText(doc, `${r.units}`, 188, y, { ...cellOpts, align: 'right' });
+    drawPdfText(doc, r.discountBDT > 0 ? `-${r.discountBDT.toLocaleString()}` : '-', 210, y, {
+      ...cellOpts,
+      align: 'right',
+    });
+    drawPdfText(doc, `BDT ${r.netSalesBDT.toLocaleString()}`, 236, y, {
+      ...cellOpts,
+      fontStyle: 'bold',
+      align: 'right',
+    });
+    drawPdfText(doc, `BDT ${r.estProfitBDT.toLocaleString()}`, 262, y, {
+      ...cellOpts,
+      align: 'right',
+    });
+    drawPdfText(doc, r.status.toUpperCase(), pageWidth - 16, y, {
+      ...cellOpts,
+      fontStyle: 'bold',
+      align: 'right',
+      maxWidth: 22,
+    });
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, y + 3, pageWidth - 14, y + 3);
+    y += 8.5;
+  });
+
+  if (y > 182) {
+    doc.addPage();
+    y = 18;
+  }
+
+  doc.setFillColor(255, 247, 237);
+  doc.rect(14, y + 1, pageWidth - 28, 10, 'F');
+  const totalOpts: SmartPdfTextOptions = { fontSize: 8.5, fontStyle: 'bold', color: [194, 65, 12] };
+  drawPdfText(doc, `Grand Total (${rows.length} invoices)`, 16, y + 7.2, totalOpts);
+  drawPdfText(doc, `${summary.totalUnits} pcs`, 188, y + 7.2, { ...totalOpts, align: 'right' });
+  drawPdfText(
+    doc,
+    `-${rows.reduce((s, r) => s + r.discountBDT, 0).toLocaleString()}`,
+    210,
+    y + 7.2,
+    { ...totalOpts, align: 'right' }
+  );
+  drawPdfText(
+    doc,
+    `BDT ${rows.reduce((s, r) => s + r.netSalesBDT, 0).toLocaleString()}`,
+    236,
+    y + 7.2,
+    { ...totalOpts, align: 'right' }
+  );
+  drawPdfText(
+    doc,
+    `BDT ${rows.reduce((s, r) => s + r.estProfitBDT, 0).toLocaleString()}`,
+    262,
+    y + 7.2,
+    { ...totalOpts, align: 'right' }
+  );
+
+  doc.save('sales-report.pdf');
+}
+
+export function downloadSalesReportExcel(
+  invoiceRows: SalesReportInvoiceRow[],
+  dailyRows: SalesReportDailyRow[],
+  summary: SalesReportSummary
+): void {
+  const dailySheetRows: Record<string, string | number>[] = dailyRows.map((d) => ({
+    Date: d.dateLabel,
+    Orders: d.ordersCount,
+    'Qty (pcs)': d.units,
+    'Retail Orders': d.retailOrders,
+    'Wholesale Orders': d.wholesaleOrders,
+    'Gross Sales (BDT)': d.grossSalesBDT,
+    'Discount (BDT)': d.discountBDT,
+    'Delivery (BDT)': d.deliveryBDT,
+    'Net COD (BDT)': d.netSalesBDT,
+    'Est. Profit (BDT)': d.estProfitBDT,
+    Delivered: d.deliveredCount,
+    Returned: d.returnedCount,
+  }));
+
+  dailySheetRows.push({
+    Date: `Grand Total (${summary.periodLabel})`,
+    Orders: dailyRows.reduce((s, d) => s + d.ordersCount, 0),
+    'Qty (pcs)': dailyRows.reduce((s, d) => s + d.units, 0),
+    'Retail Orders': dailyRows.reduce((s, d) => s + d.retailOrders, 0),
+    'Wholesale Orders': dailyRows.reduce((s, d) => s + d.wholesaleOrders, 0),
+    'Gross Sales (BDT)': dailyRows.reduce((s, d) => s + d.grossSalesBDT, 0),
+    'Discount (BDT)': dailyRows.reduce((s, d) => s + d.discountBDT, 0),
+    'Delivery (BDT)': dailyRows.reduce((s, d) => s + d.deliveryBDT, 0),
+    'Net COD (BDT)': dailyRows.reduce((s, d) => s + d.netSalesBDT, 0),
+    'Est. Profit (BDT)': dailyRows.reduce((s, d) => s + d.estProfitBDT, 0),
+    Delivered: dailyRows.reduce((s, d) => s + d.deliveredCount, 0),
+    Returned: dailyRows.reduce((s, d) => s + d.returnedCount, 0),
+  });
+
+  const ledgerSheetRows: Record<string, string | number>[] = invoiceRows.map((r) => ({
+    Invoice: `#${r.orderNumber}`,
+    Date: r.dateLabel,
+    Customer: r.customerName,
+    Phone: r.customerPhone,
+    Channel: r.channel,
+    Source: r.source,
+    Products: r.itemsSummary,
+    'Qty (pcs)': r.units,
+    'Subtotal (BDT)': r.subtotalBDT,
+    'Discount (BDT)': r.discountBDT,
+    'Delivery (BDT)': r.deliveryBDT,
+    'Net COD (BDT)': r.netSalesBDT,
+    'Est. Profit (BDT)': r.estProfitBDT,
+    Status: r.status,
+  }));
+
+  const workbook = XLSX.utils.book_new();
+  const dailyWs = XLSX.utils.json_to_sheet(dailySheetRows);
+  dailyWs['!cols'] = [
+    { wch: 16 },
+    { wch: 10 },
+    { wch: 11 },
+    { wch: 13 },
+    { wch: 15 },
+    { wch: 17 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 11 },
+    { wch: 11 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, dailyWs, 'Daily Sales Sheet');
+
+  const ledgerWs = XLSX.utils.json_to_sheet(ledgerSheetRows);
+  ledgerWs['!cols'] = [
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 22 },
+    { wch: 15 },
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 32 },
+    { wch: 10 },
+    { wch: 15 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 12 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, ledgerWs, 'Invoice Ledger');
+
+  XLSX.writeFile(workbook, 'sales-report.xlsx');
+}
+

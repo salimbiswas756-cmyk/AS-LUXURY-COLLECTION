@@ -75,6 +75,16 @@ interface PortalContextValue {
   bulkConfirmOrders: (orderIds: string[]) => void;
   sendOrdersToCourier: (orderIds: string[], courierName?: CourierName) => void;
   updateCourierStatus: (orderId: string, courierStatus: CourierStatus) => void;
+  updateOrderTrackingDetails: (
+    orderId: string,
+    payload: {
+      courier?: CourierName;
+      trackingCode?: string;
+      consignmentId?: string;
+      courierStatus?: CourierStatus;
+      courierNote?: string;
+    }
+  ) => void;
   acceptReturnOrder: (orderId: string, remark?: string) => void;
   markOrderReturnedWithRemark: (
     orderId: string,
@@ -563,17 +573,23 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     if (resolvedCourier === 'Pathao' && targetOrders.length > 0) {
+      const pathaoCfg = state.couriers.find((c) => c.id === 'Pathao');
       fetch('/api/couriers/pathao/status')
         .then((r) => r.json())
         .then((status: { connected?: boolean }) => {
           if (!status?.connected) {
-            showToast(`${orderIds.length} parcel(s) queued for Pathao (connect Pathao OAuth for live consignment ID).`);
+            showToast(
+              `${targetOrders.length} parcel(s) queued for Pathao (${pathaoCfg?.pickupStore || 'Default Store'} · ${pathaoCfg?.defaultDeliveryType === 12 ? 'Express 12h' : 'Normal 48h'}).`
+            );
             return null;
           }
           return fetch('/api/couriers/pathao/book', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              deliveryType: pathaoCfg?.defaultDeliveryType || 48,
+              itemType: pathaoCfg?.defaultItemType || 2,
+              defaultWeightKg: pathaoCfg?.defaultWeightKg || 0.5,
               orders: targetOrders.map((o) => ({
                 orderId: o.id,
                 orderNumber: o.orderNumber,
@@ -583,7 +599,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 codAmountBDT: o.codAmountBDT,
                 itemQuantity: o.items.reduce((s, it) => s + it.quantity, 0),
                 itemDescription: o.items.map((it) => it.productName).join(', '),
-                specialInstruction: o.courierNote || '',
+                specialInstruction: o.courierNote || pathaoCfg?.defaultNote || '',
               })),
             }),
           }).then((r) => r.json());
@@ -669,6 +685,87 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     showToast(`Courier parcel status updated.`);
   }, [showToast]);
+
+  const updateOrderTrackingDetails = useCallback(
+    (
+      orderId: string,
+      payload: {
+        courier?: CourierName;
+        trackingCode?: string;
+        consignmentId?: string;
+        courierStatus?: CourierStatus;
+        courierNote?: string;
+      }
+    ) => {
+      setState((prev) => {
+        const nowIso = new Date().toISOString();
+        let smsBalance = prev.smsBalance;
+        const smsLogs = [...prev.smsLogs];
+
+        const orders = prev.orders.map((o) => {
+          if (o.id !== orderId) return o;
+          const nextCourierStatus = payload.courierStatus ?? o.courierStatus;
+          const nextCourier = payload.courier ?? o.courier;
+          const cleanTracking =
+            payload.trackingCode !== undefined ? payload.trackingCode.trim() : o.trackingCode;
+          const cleanConsignment =
+            payload.consignmentId !== undefined ? payload.consignmentId.trim() : o.consignmentId;
+          const cleanNote =
+            payload.courierNote !== undefined ? payload.courierNote.trim() : o.courierNote;
+
+          let nextOrderStatus: OrderStatus = o.status;
+          let sentAt = o.sentAt;
+          let confirmedAt = o.confirmedAt;
+
+          if (nextCourierStatus === 'delivered') {
+            nextOrderStatus = 'received';
+            if (!sentAt) sentAt = nowIso;
+            if (!confirmedAt) confirmedAt = nowIso;
+            if (
+              o.courierStatus !== 'delivered' &&
+              prev.shopSettings.smsNotifications.onDelivered &&
+              smsBalance > 0
+            ) {
+              smsBalance -= 1;
+              smsLogs.unshift({
+                id: `sms-${Date.now()}-${o.orderNumber}`,
+                phone: o.customerPhone,
+                event: 'Delivered',
+                message: `Thank you ${o.customerName}! Your AS LUXURY COLLECTION order #${o.orderNumber} was delivered.`,
+                creditsUsed: 1,
+                status: 'sent',
+                createdAt: nowIso,
+              });
+            }
+          } else if (nextCourierStatus === 'cancelled') {
+            nextOrderStatus = 'return';
+          } else if (
+            nextCourierStatus !== 'not_booked' &&
+            (o.status === 'placed' || o.status === 'confirmed' || o.status === 'hold' || o.status === 'waiting')
+          ) {
+            nextOrderStatus = 'sent';
+            if (!sentAt) sentAt = nowIso;
+            if (!confirmedAt) confirmedAt = nowIso;
+          }
+
+          return {
+            ...o,
+            courier: nextCourier,
+            trackingCode: cleanTracking || undefined,
+            consignmentId: cleanConsignment || undefined,
+            courierStatus: nextCourierStatus,
+            courierNote: cleanNote || undefined,
+            status: nextOrderStatus,
+            sentAt,
+            confirmedAt,
+          };
+        });
+        return { ...prev, orders, smsBalance, smsLogs };
+      });
+      showToast('Order tracking & product location details updated.');
+    },
+    [showToast]
+  );
 
   const acceptReturnOrder = useCallback((orderId: string, remark?: string) => {
     let appliedOrderNo = '';
@@ -1319,6 +1416,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         bulkConfirmOrders,
         sendOrdersToCourier,
         updateCourierStatus,
+        updateOrderTrackingDetails,
         acceptReturnOrder,
         markOrderReturnedWithRemark,
         addPreOrder,

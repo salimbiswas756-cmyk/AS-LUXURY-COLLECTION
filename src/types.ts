@@ -24,6 +24,7 @@ export interface Product {
   origin: string;
   variants: string[];
   variantLabel: string;
+  years?: string;
   colors?: string[];
   isNewArrival?: boolean;
   inStock: boolean;

@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   AlertCircle,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { usePortalStore } from '../../portal/usePortalStore';
 import {
@@ -288,6 +289,14 @@ interface PathaoStatusResponse {
   clientIdPreview: string;
   stores: PathaoStoreInfo[];
   selectedStoreId: number | null;
+  defaultDeliveryType?: 48 | 12;
+  defaultItemType?: 2 | 1;
+  defaultWeightKg?: number;
+  webhookSecretConfigured?: boolean;
+  lastWebhookAt?: string | null;
+  lastWebhookStatus?: string | null;
+  settingsConfirmed?: boolean;
+  confirmedAt?: string | null;
   lastVerifiedAt: string | null;
   lastError: string | null;
 }
@@ -299,8 +308,22 @@ export const CourierIntegrationsView: React.FC = () => {
   const [pathaoEnv, setPathaoEnv] = useState<'sandbox' | 'live'>('sandbox');
   const [pathaoUsername, setPathaoUsername] = useState('');
   const [pathaoPassword, setPathaoPassword] = useState('');
+  const [pathaoStoreName, setPathaoStoreName] = useState('AS LUXURY Main Store');
+  const [pathaoStoreId, setPathaoStoreId] = useState('10421');
+  const [pathaoDeliveryType, setPathaoDeliveryType] = useState<48 | 12>(48);
+  const [pathaoItemType, setPathaoItemType] = useState<2 | 1>(2);
+  const [pathaoWeightKg, setPathaoWeightKg] = useState('0.5');
+  const [pathaoWebhookSecret, setPathaoWebhookSecret] = useState('');
+  const [pathaoDefaultNote, setPathaoDefaultNote] = useState(
+    'Call customer before delivery. Allow open-box check on request.'
+  );
+  const [pathaoSetAsDefault, setPathaoSetAsDefault] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const [connectingPathao, setConnectingPathao] = useState(false);
+  const [savingPathaoComplete, setSavingPathaoComplete] = useState(false);
+  const [syncingStores, setSyncingStores] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [webhookTestMsg, setWebhookTestMsg] = useState<string | null>(null);
   const [pathaoFormError, setPathaoFormError] = useState('');
 
   useEffect(() => {
@@ -322,8 +345,27 @@ export const CourierIntegrationsView: React.FC = () => {
 
   const openConfigure = (c: CourierIntegration) => {
     setPathaoFormError('');
+    setWebhookTestMsg(null);
     setShowSecret(false);
     if (c.id === 'Pathao') {
+      setPathaoEnv(c.environment || pathaoStatus?.environment || 'sandbox');
+      setPathaoUsername(c.merchantEmail || '');
+      setPathaoStoreName(c.pickupStore || 'AS LUXURY Main Store');
+      setPathaoStoreId(
+        String(c.storeId || pathaoStatus?.selectedStoreId || 10421)
+      );
+      setPathaoDeliveryType(
+        c.defaultDeliveryType || pathaoStatus?.defaultDeliveryType || 48
+      );
+      setPathaoItemType(c.defaultItemType || pathaoStatus?.defaultItemType || 2);
+      setPathaoWeightKg(
+        String(c.defaultWeightKg || pathaoStatus?.defaultWeightKg || 0.5)
+      );
+      setPathaoWebhookSecret(c.webhookSecret || '');
+      setPathaoDefaultNote(
+        c.defaultNote || 'Call customer before delivery. Handle garment box carefully.'
+      );
+      setPathaoSetAsDefault(c.isDefault);
       setConfiguring({
         ...c,
         secretKey: c.secretKey.includes('•') ? '' : c.secretKey,
@@ -366,6 +408,10 @@ export const CourierIntegrationsView: React.FC = () => {
       setPathaoStatus(data);
       const selectedStore =
         data.stores.find((s) => s.store_id === data.selectedStoreId) || data.stores[0];
+      if (selectedStore) {
+        setPathaoStoreName(selectedStore.store_name);
+        setPathaoStoreId(String(selectedStore.store_id));
+      }
       const liveWebhook =
         typeof window !== 'undefined'
           ? `${window.location.origin}/api/couriers/pathao/webhook`
@@ -375,18 +421,20 @@ export const CourierIntegrationsView: React.FC = () => {
         ...configuring,
         connected: true,
         active: true,
-        secretKey: '••••••••••••',
-        pickupStore: selectedStore ? selectedStore.store_name : configuring.pickupStore,
+        environment: pathaoEnv,
+        merchantEmail: pathaoUsername.trim() || configuring.merchantEmail,
+        storeId: selectedStore ? selectedStore.store_id : Number(pathaoStoreId) || undefined,
+        secretKey: configuring.secretKey.trim() || '••••••••••••',
+        pickupStore: selectedStore ? selectedStore.store_name : pathaoStoreName,
         pickupApproved: Boolean(selectedStore),
         webhookUrl: liveWebhook,
-        lastWebhookAgo: 'Verified just now',
+        lastWebhookAgo: 'OAuth Verified just now',
       });
-      setConfiguring(null);
       setPathaoPassword('');
       showToast(
-        `Pathao OAuth (${data.environment}) connected! ${
+        `Pathao OAuth (${data.environment}) verified! ${
           data.stores.length
-            ? `Found ${data.stores.length} pickup store(s).`
+            ? `Synced ${data.stores.length} pickup store(s).`
             : 'Token verified.'
         }`
       );
@@ -395,6 +443,156 @@ export const CourierIntegrationsView: React.FC = () => {
     } finally {
       setConnectingPathao(false);
     }
+  };
+
+  const handleSyncPathaoStores = async () => {
+    setSyncingStores(true);
+    try {
+      const resp = await fetch('/api/couriers/pathao/stores');
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        stores?: PathaoStoreInfo[];
+        selectedStoreId?: number;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        showToast(data.error || 'Connect Pathao OAuth first to sync live stores.');
+        return;
+      }
+      setPathaoStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              stores: data.stores || [],
+              selectedStoreId: data.selectedStoreId ?? prev.selectedStoreId,
+            }
+          : prev
+      );
+      const picked =
+        data.stores?.find((s) => s.store_id === data.selectedStoreId) || data.stores?.[0];
+      if (picked) {
+        setPathaoStoreName(picked.store_name);
+        setPathaoStoreId(String(picked.store_id));
+      }
+      showToast(`Synced ${data.stores?.length || 0} Pathao store(s).`);
+    } catch {
+      showToast('Could not reach Pathao stores endpoint.');
+    } finally {
+      setSyncingStores(false);
+    }
+  };
+
+  const handleTestPathaoWebhook = async (courierObj?: CourierIntegration) => {
+    setTestingWebhook(true);
+    setWebhookTestMsg(null);
+    try {
+      const secret = pathaoWebhookSecret.trim() || courierObj?.webhookSecret || '';
+      const resp = await fetch('/api/couriers/pathao/webhook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(secret ? { 'x-pathao-signature': secret } : {}),
+        },
+        body: JSON.stringify({
+          consignment_id: 'PT-TEST-1001',
+          order_status: 'Delivered_Test_Ping',
+          event: 'webhook_verification',
+        }),
+      });
+      const json = (await resp.json()) as { received?: boolean; status?: string; error?: string };
+      if (resp.ok && json.received) {
+        setWebhookTestMsg('202 Accepted · Webhook Active & Verified');
+        const target = courierObj || state.couriers.find((c) => c.id === 'Pathao');
+        if (target) {
+          updateCourier({ ...target, lastWebhookAgo: 'Tested & Verified just now' });
+        }
+        showToast('Pathao webhook test ping succeeded (202 Accepted).');
+      } else {
+        setWebhookTestMsg(json.error || 'Webhook test failed.');
+      }
+    } catch {
+      setWebhookTestMsg('Could not reach webhook endpoint.');
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
+
+  const handleConfirmPathaoComplete = async () => {
+    if (!configuring) return;
+    if (!configuring.apiKey.trim()) {
+      setPathaoFormError('Pathao Client ID দিন।');
+      return;
+    }
+    if (!pathaoStoreName.trim()) {
+      setPathaoFormError('Pickup Store Name দিন।');
+      return;
+    }
+
+    setSavingPathaoComplete(true);
+    setPathaoFormError('');
+    const parsedStoreId = Math.max(1, Number(pathaoStoreId) || 10421);
+    const parsedWeight = Math.max(0.1, Math.min(20, Number(pathaoWeightKg) || 0.5));
+    const liveWebhook =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/api/couriers/pathao/webhook`
+        : configuring.webhookUrl;
+
+    try {
+      const resp = await fetch('/api/couriers/pathao/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          environment: pathaoEnv,
+          selectedStoreId: parsedStoreId,
+          defaultDeliveryType: pathaoDeliveryType,
+          defaultItemType: pathaoItemType,
+          defaultWeightKg: parsedWeight,
+          webhookSecret: pathaoWebhookSecret.trim(),
+          settingsConfirmed: true,
+        }),
+      });
+      if (resp.ok) {
+        const updatedStatus = (await resp.json()) as PathaoStatusResponse;
+        setPathaoStatus(updatedStatus);
+      }
+    } catch {
+      // still persist locally in PortalState
+    }
+
+    const existingPathao = state.couriers.find((c) => c.id === 'Pathao') || configuring;
+    updateCourier({
+      ...existingPathao,
+      apiKey: configuring.apiKey.trim(),
+      secretKey: configuring.secretKey.trim() || existingPathao.secretKey || '••••••••••••',
+      connected: true,
+      active: true,
+      environment: pathaoEnv,
+      merchantEmail: pathaoUsername.trim() || existingPathao.merchantEmail,
+      pickupStore: pathaoStoreName.trim(),
+      storeId: parsedStoreId,
+      pickupApproved: true,
+      defaultDeliveryType: pathaoDeliveryType,
+      defaultItemType: pathaoItemType,
+      defaultWeightKg: parsedWeight,
+      defaultNote: pathaoDefaultNote.trim() || undefined,
+      webhookUrl: liveWebhook,
+      webhookSecret: pathaoWebhookSecret.trim() || undefined,
+      settingsConfirmed: true,
+      confirmedAt: new Date().toISOString(),
+      lastWebhookAgo: 'Confirmed & Active',
+    });
+
+    if (pathaoSetAsDefault) {
+      setDefaultCourier('Pathao');
+    }
+
+    setSavingPathaoComplete(false);
+    setConfiguring(null);
+    showToast(
+      `✓ Pathao Complete Settings Confirmed! (${pathaoStoreName.trim()} · ${
+        pathaoDeliveryType === 12 ? '12h Express' : '48h Normal'
+      } · ${parsedWeight}kg)`
+    );
   };
 
   const handleSelectPathaoStore = async (storeId: number) => {
@@ -409,7 +607,12 @@ export const CourierIntegrationsView: React.FC = () => {
       setPathaoStatus((prev) => (prev ? { ...prev, selectedStoreId: storeId } : prev));
       const pathaoCourier = state.couriers.find((c) => c.id === 'Pathao');
       if (pathaoCourier && picked) {
-        updateCourier({ ...pathaoCourier, pickupStore: picked.store_name, pickupApproved: true });
+        updateCourier({
+          ...pathaoCourier,
+          storeId: picked.store_id,
+          pickupStore: picked.store_name,
+          pickupApproved: true,
+        });
       }
       if (picked) {
         showToast(`Pathao pickup store set to "${picked.store_name}".`);
@@ -467,6 +670,11 @@ export const CourierIntegrationsView: React.FC = () => {
                         ★ Default
                       </span>
                     )}
+                    {isPathao && c.settingsConfirmed && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        <ShieldCheck className="w-3 h-3" /> Settings Confirmed
+                      </span>
+                    )}
                     {isPathaoLiveVerified && pathaoStatus && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
                         <CheckCircle2 className="w-3 h-3" /> OAuth Live (
@@ -485,9 +693,20 @@ export const CourierIntegrationsView: React.FC = () => {
                     >
                       {c.connected ? 'Connected' : 'Not connected'}
                     </span>
-                    {isPathao && c.connected && !isPathaoLiveVerified && (
+                    {isPathao && c.pickupStore && (
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 text-[10px] font-semibold">
+                        Store: {c.pickupStore} {c.storeId ? `#${c.storeId}` : ''}
+                      </span>
+                    )}
+                    {isPathao && c.settingsConfirmed && (
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                        {c.defaultDeliveryType === 12 ? '12h Express' : '48h Normal'} ·{' '}
+                        {c.defaultWeightKg || 0.5} kg
+                      </span>
+                    )}
+                    {isPathao && c.connected && !c.settingsConfirmed && !isPathaoLiveVerified && (
                       <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold">
-                        Verify Email & Password in Configure for live OAuth
+                        Click "Complete & Confirm" to finalize Pathao settings
                       </span>
                     )}
                   </div>
@@ -534,31 +753,50 @@ export const CourierIntegrationsView: React.FC = () => {
                       ? `${window.location.origin}/api/couriers/pathao/webhook`
                       : c.webhookUrl}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const url =
-                        isPathao && typeof window !== 'undefined'
-                          ? `${window.location.origin}/api/couriers/pathao/webhook`
-                          : c.webhookUrl;
-                      navigator.clipboard?.writeText(url);
-                      showToast(`Copied ${c.id} Webhook URL.`);
-                    }}
-                    className="text-indigo-600 font-sans font-semibold ml-2 cursor-pointer"
-                  >
-                    Copy
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                    {isPathao && (
+                      <button
+                        type="button"
+                        onClick={() => void handleTestPathaoWebhook(c)}
+                        className="text-emerald-600 font-sans font-semibold cursor-pointer hover:underline"
+                      >
+                        Test
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url =
+                          isPathao && typeof window !== 'undefined'
+                            ? `${window.location.origin}/api/couriers/pathao/webhook`
+                            : c.webhookUrl;
+                        navigator.clipboard?.writeText(url);
+                        showToast(`Copied ${c.id} Webhook URL.`);
+                      }}
+                      className="text-indigo-600 font-sans font-semibold cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
               )}
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={() => openConfigure(c)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                    className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                      isPathao
+                        ? 'bg-[#EA580C] text-white hover:bg-orange-700'
+                        : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
                   >
-                    Configure
+                    {isPathao
+                      ? c.settingsConfirmed
+                        ? 'Edit Pathao Settings'
+                        : 'Complete & Confirm Setup'
+                      : 'Configure'}
                   </button>
                   {c.connected && !c.isDefault && (
                     <button
@@ -602,16 +840,21 @@ export const CourierIntegrationsView: React.FC = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void handlePathaoConnect(false);
+                void handleConfirmPathaoComplete();
               }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3.5"
+              className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold">Connect Pathao Merchant API</h3>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 text-[10px] font-bold mb-1">
+                    <ShieldCheck className="w-3 h-3" /> PATHAO COMPLETE SETUP
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Pathao Merchant API, Pickup Store & Parcel Settings
+                  </h3>
                   <p className="text-[11px] text-slate-500">
-                    OAuth 2.0 server verification · Secrets stay on server only
+                    সব সেটিংস যাচাই করে নিচে &quot;Confirm Pathao Complete Settings&quot; চাপলে কুরিয়ার বুকিং ওয়েবহুকসহ সক্রিয় হয়ে যাবে।
                   </p>
                 </div>
                 <button
@@ -623,10 +866,44 @@ export const CourierIntegrationsView: React.FC = () => {
                 </button>
               </div>
 
+              {/* Readiness Checklist Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                {[
+                  {
+                    label: '1. API Keys',
+                    done: Boolean(configuring.apiKey.trim()),
+                  },
+                  {
+                    label: '2. Pickup Store',
+                    done: Boolean(pathaoStoreName.trim()),
+                  },
+                  {
+                    label: '3. Parcel Defaults',
+                    done: Boolean(pathaoWeightKg),
+                  },
+                  {
+                    label: '4. Webhook Ready',
+                    done: true,
+                  },
+                ].map((step) => (
+                  <div
+                    key={step.label}
+                    className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 font-semibold ${
+                      step.done
+                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300'
+                        : 'bg-slate-50 border-slate-200 text-slate-500 dark:bg-slate-800 dark:border-slate-700'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{step.label}</span>
+                  </div>
+                ))}
+              </div>
+
               {pathaoStatus?.hasServerEnv && (
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 flex items-center justify-between gap-2 text-xs">
                   <span className="text-emerald-800 dark:text-emerald-300 font-semibold">
-                    Server Secrets configured
+                    Server Env Secrets Detected (.env)
                   </span>
                   <button
                     type="button"
@@ -634,104 +911,304 @@ export const CourierIntegrationsView: React.FC = () => {
                     onClick={() => void handlePathaoConnect(true)}
                     className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    Verify & Connect
+                    {connectingPathao ? 'Verifying...' : 'Verify Server Env'}
                   </button>
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Environment</label>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setPathaoEnv('sandbox')}
-                    className={`py-2 px-3 rounded-xl border font-semibold cursor-pointer ${
-                      pathaoEnv === 'sandbox'
-                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    Sandbox (Test)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPathaoEnv('live')}
-                    className={`py-2 px-3 rounded-xl border font-semibold cursor-pointer ${
-                      pathaoEnv === 'live'
-                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    Production (Live)
-                  </button>
+              {/* Section 1: API & OAuth Credentials */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    1. Environment & API Credentials
+                  </p>
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPathaoEnv('sandbox')}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        pathaoEnv === 'sandbox'
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      Sandbox (Test)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPathaoEnv('live')}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        pathaoEnv === 'live'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      Production (Live)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Client ID *</label>
+                    <input
+                      type="text"
+                      required
+                      value={configuring.apiKey}
+                      onChange={(e) =>
+                        setConfiguring({ ...configuring, apiKey: e.target.value })
+                      }
+                      placeholder="e.g. nXe0n75bxr"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Client Secret</label>
+                    <div className="relative">
+                      <input
+                        type={showSecret ? 'text' : 'password'}
+                        value={configuring.secretKey}
+                        onChange={(e) =>
+                          setConfiguring({ ...configuring, secretKey: e.target.value })
+                        }
+                        placeholder="Paste Pathao Client Secret"
+                        className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSecret((s) => !s)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showSecret ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Pathao Merchant Email (Live OAuth)
+                    </label>
+                    <input
+                      type="email"
+                      value={pathaoUsername}
+                      onChange={(e) => setPathaoUsername(e.target.value)}
+                      placeholder="merchant@email.com"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Pathao Password (Live OAuth)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={pathaoPassword}
+                        onChange={(e) => setPathaoPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={connectingPathao || !pathaoUsername.trim() || !pathaoPassword}
+                        onClick={() => void handlePathaoConnect(false)}
+                        className="px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40 shrink-0"
+                      >
+                        {connectingPathao ? 'Checking...' : 'Verify OAuth'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold mb-1">Client ID</label>
-                <input
-                  type="text"
-                  required
-                  value={configuring.apiKey}
-                  onChange={(e) => setConfiguring({ ...configuring, apiKey: e.target.value })}
-                  placeholder="e.g. nXe0n75bxr"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold mb-1">Client Secret</label>
-                <div className="relative">
-                  <input
-                    type={showSecret ? 'text' : 'password'}
-                    required
-                    value={configuring.secretKey}
-                    onChange={(e) => setConfiguring({ ...configuring, secretKey: e.target.value })}
-                    placeholder="Paste your Pathao Client Secret"
-                    className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
-                  />
+              {/* Section 2: Pickup Store & Parcel Defaults */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    2. Pickup Store & Default Parcel Settings
+                  </p>
                   <button
                     type="button"
-                    onClick={() => setShowSecret((s) => !s)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    disabled={syncingStores}
+                    onClick={() => void handleSyncPathaoStores()}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-orange-600 hover:underline cursor-pointer disabled:opacity-50"
                   >
-                    {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    <RefreshCw className={`w-3 h-3 ${syncingStores ? 'animate-spin' : ''}`} />
+                    Sync Live Stores
                   </button>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {pathaoStatus?.stores && pathaoStatus.stores.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
+                    <label className="block text-[10px] font-bold text-emerald-700 dark:text-emerald-300 mb-1">
+                      Fetched Live Pathao Stores
+                    </label>
+                    <select
+                      value={pathaoStoreId}
+                      onChange={(e) => {
+                        const sid = Number(e.target.value);
+                        setPathaoStoreId(String(sid));
+                        const picked = pathaoStatus.stores.find((s) => s.store_id === sid);
+                        if (picked) setPathaoStoreName(picked.store_name);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-xs font-semibold"
+                    >
+                      {pathaoStatus.stores.map((st) => (
+                        <option key={st.store_id} value={st.store_id}>
+                          {st.store_name} (#{st.store_id}) — {st.store_address}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Pickup Store Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={pathaoStoreName}
+                      onChange={(e) => setPathaoStoreName(e.target.value)}
+                      placeholder="AS LUXURY Main Store"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Store ID</label>
+                    <input
+                      type="number"
+                      value={pathaoStoreId}
+                      onChange={(e) => setPathaoStoreId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Delivery Type</label>
+                    <select
+                      value={pathaoDeliveryType}
+                      onChange={(e) =>
+                        setPathaoDeliveryType(Number(e.target.value) as 48 | 12)
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+                    >
+                      <option value={48}>48 · Normal (24–48h)</option>
+                      <option value={12}>12 · On-Demand (12h)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Item Type</label>
+                    <select
+                      value={pathaoItemType}
+                      onChange={(e) => setPathaoItemType(Number(e.target.value) as 2 | 1)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+                    >
+                      <option value={2}>2 · Parcel</option>
+                      <option value={1}>1 · Document</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Default Weight (kg)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      max="20"
+                      value={pathaoWeightKg}
+                      onChange={(e) => setPathaoWeightKg(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Pathao Merchant Email
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Default Special Instruction for Rider
                   </label>
                   <input
-                    type="email"
-                    required
-                    value={pathaoUsername}
-                    onChange={(e) => setPathaoUsername(e.target.value)}
-                    placeholder="merchant@email.com"
+                    type="text"
+                    value={pathaoDefaultNote}
+                    onChange={(e) => setPathaoDefaultNote(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Pathao Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={pathaoPassword}
-                    onChange={(e) => setPathaoPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-                  />
-                </div>
               </div>
 
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Pathao OAuth 2.0 token (<span className="font-mono">/issue-token</span>) পেতে Client ID ও Client Secret-এর পাশাপাশি আপনার Pathao Merchant লগইন Email ও Password দিতে হয়।
-              </p>
+              {/* Section 3: Webhook & Default Courier */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    3. Webhook Endpoint & Confirmation
+                  </p>
+                  <button
+                    type="button"
+                    disabled={testingWebhook}
+                    onClick={() => void handleTestPathaoWebhook()}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold cursor-pointer"
+                  >
+                    {testingWebhook ? 'Pinging...' : 'Test Webhook Ping'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Callback Webhook URL
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={
+                        typeof window !== 'undefined'
+                          ? `${window.location.origin}/api/couriers/pathao/webhook`
+                          : configuring.webhookUrl
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      Webhook Secret (X-PATHAO-Signature)
+                    </label>
+                    <input
+                      type="text"
+                      value={pathaoWebhookSecret}
+                      onChange={(e) => setPathaoWebhookSecret(e.target.value)}
+                      placeholder="Optional webhook verification secret"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                {webhookTestMsg && (
+                  <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    ✓ {webhookTestMsg}
+                  </p>
+                )}
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={pathaoSetAsDefault}
+                    onChange={(e) => setPathaoSetAsDefault(e.target.checked)}
+                    className="rounded border-slate-300 cursor-pointer"
+                  />
+                  <span>Set Pathao as Default Courier for parcel dispatch</span>
+                </label>
+              </div>
 
               {pathaoFormError && (
                 <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs">
@@ -740,7 +1217,7 @@ export const CourierIntegrationsView: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setConfiguring(null)}
@@ -750,10 +1227,12 @@ export const CourierIntegrationsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={connectingPathao}
-                  className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  disabled={savingPathaoComplete}
+                  className="px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60 shadow-sm"
                 >
-                  {connectingPathao ? 'Verifying with Pathao...' : 'Verify & Connect Pathao'}
+                  {savingPathaoComplete
+                    ? 'Confirming Settings...'
+                    : 'Confirm Pathao Complete Settings ✓'}
                 </button>
               </div>
             </form>

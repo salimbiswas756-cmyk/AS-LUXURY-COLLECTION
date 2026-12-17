@@ -19,7 +19,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { compressImageFile, readVideoFileAsDataUrl } from '../../utils/mediaUtils';
+import {
+  compressImageFile,
+  isUploadedVideoRef,
+  readVideoFileAsDataUrl,
+} from '../../utils/mediaUtils';
 import { AdLaunchModal, AdLaunchTarget } from './AdLaunchModal';
 import { usePortalStore } from '../../portal/usePortalStore';
 import {
@@ -706,13 +710,13 @@ export const LandingPageBuilderView: React.FC<{
                     </div>
                     <input
                       type="text"
-                      value={editingDraft.videoUrl?.startsWith('data:video/') ? '' : editingDraft.videoUrl || ''}
+                      value={isUploadedVideoRef(editingDraft.videoUrl) ? '' : editingDraft.videoUrl || ''}
                       onChange={(e) =>
                         setEditingDraft({ ...editingDraft, videoUrl: e.target.value })
                       }
                       placeholder={
-                        editingDraft.videoUrl?.startsWith('data:video/')
-                          ? 'Uploaded MP4 attached (paste URL to replace)'
+                        isUploadedVideoRef(editingDraft.videoUrl)
+                          ? '✓ Uploaded video saved from device (paste URL to replace)'
                           : 'https://youtube.com/watch?v=... or .mp4'
                       }
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"

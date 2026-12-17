@@ -22,6 +22,9 @@ import {
   ShieldCheck,
   AlertTriangle,
   Lock,
+  MapPin,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import { usePortalStore } from '../../portal/usePortalStore';
 import {
@@ -40,6 +43,7 @@ import {
   classifyCustomerGrade,
   CustomerGrade,
   evaluateCustomerTrustFromOrders,
+  formatOrderCourierRatio,
   isOrderDeliveryBlocked,
 } from '../../utils/customerRisk';
 
@@ -51,6 +55,216 @@ function formatRelativeTime(iso: string): string {
   if (hrs < 24) return `${hrs} hours ago`;
   const days = Math.floor(hrs / 24);
   return `${days} days ago`;
+}
+
+function formatOrderDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const datePart = d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
+}
+
+function formatShortTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function getCourierExternalTrackingUrl(
+  courier?: CourierName,
+  trackingCode?: string
+): string | null {
+  const code = trackingCode?.trim();
+  if (!code || !courier) return null;
+  if (courier === 'Steadfast') return `https://steadfast.com.bd/t/${encodeURIComponent(code)}`;
+  if (courier === 'REDX')
+    return `https://redx.com.bd/track-global-parcel/?trackingId=${encodeURIComponent(code)}`;
+  if (courier === 'Pathao')
+    return `https://merchant.pathao.com/tracking?consignment_id=${encodeURIComponent(code)}`;
+  if (courier === 'Paperfly')
+    return `https://go.paperfly.com.bd/track/order/${encodeURIComponent(code)}`;
+  return 'https://carrybee.com/';
+}
+
+interface TrackingStepNode {
+  id: string;
+  label: string;
+  sublabel: string;
+  timeText: string;
+  done: boolean;
+  active: boolean;
+  isDanger?: boolean;
+}
+
+function getParcelTrackingSnapshot(order: PortalOrder) {
+  const destination = [order.thana, order.district, order.division].filter(Boolean).join(', ');
+  const courierLabel = order.courier || 'Courier';
+
+  let headline = 'অর্ডার রিসিভ হয়েছে (Order Placed)';
+  let currentLocation = 'AS Luxury Order Desk · Dhaka';
+  let badgeClass = 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800';
+  let activeStep = 1;
+  let progressPct = 20;
+
+  if (order.status === 'cancelled') {
+    headline = 'অর্ডার বাতিল (Cancelled)';
+    currentLocation = order.cancelOrReturnReason || 'Cancelled at Order Desk';
+    badgeClass = 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800';
+    activeStep = 2;
+    progressPct = 100;
+  } else if (order.status === 'return' || order.courierStatus === 'cancelled') {
+    headline = order.returnAccepted
+      ? 'রিটার্ন রিসিভ ও স্টক আপডেট সম্পন্ন'
+      : 'পার্সেল রিটার্ন প্রক্রিয়াধীন (Returning)';
+    currentLocation = order.returnAccepted
+      ? 'Merchant Warehouse · Dhaka (Restocked)'
+      : `${destination} → Dhaka Return Hub`;
+    badgeClass = 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800';
+    activeStep = 4;
+    progressPct = 100;
+  } else if (order.status === 'received' || order.courierStatus === 'delivered') {
+    headline = 'ডেলিভারি সম্পন্ন (Delivered to Customer)';
+    currentLocation = `Delivered at ${destination || order.address}`;
+    badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
+    activeStep = 5;
+    progressPct = 100;
+  } else if (order.courierStatus === 'partial_delivered') {
+    headline = 'আংশিক ডেলিভারি (Partially Delivered)';
+    currentLocation = `${courierLabel} Hub · ${destination || order.division}`;
+    badgeClass = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800';
+    activeStep = 5;
+    progressPct = 85;
+  } else if (order.courierStatus === 'pending') {
+    headline = 'ডেলিভারির পথে (Out for Delivery / On the way)';
+    currentLocation = `${courierLabel} Delivery Rider · ${order.thana || order.district}, ${order.division}`;
+    badgeClass = 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800';
+    activeStep = 4;
+    progressPct = 78;
+  } else if (order.status === 'sent' || order.courierStatus === 'in_review') {
+    headline = `কুরিয়ারে বুকড ও সর্টিং হাব-এ (${courierLabel})`;
+    currentLocation = `${courierLabel} Sorting Hub (Dhaka) → ${order.district || order.division}`;
+    badgeClass = 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800';
+    activeStep = 3;
+    progressPct = 58;
+  } else if (order.status === 'confirmed') {
+    headline = 'কনফার্ম ও প্যাকিং প্রস্তুত (Ready for Courier Pickup)';
+    currentLocation = 'Packing Desk · AS Luxury Warehouse (Dhaka)';
+    badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
+    activeStep = 2;
+    progressPct = 40;
+  } else if (order.status === 'hold' || order.status === 'waiting') {
+    headline = 'হোল্ড অবস্থায় আছে (Verification Pending)';
+    currentLocation = order.holdReason || 'Customer Verification Desk · Dhaka';
+    badgeClass = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800';
+    activeStep = 2;
+    progressPct = 28;
+  }
+
+  const isNegativeTerminal =
+    order.status === 'cancelled' || order.status === 'return' || order.courierStatus === 'cancelled';
+
+  const steps: TrackingStepNode[] = [
+    {
+      id: 'placed',
+      label: 'Order Placed',
+      sublabel: `${order.source} · ${order.items.reduce((s, i) => s + i.quantity, 0)} item(s)`,
+      timeText: formatOrderDateTime(order.createdAt),
+      done: true,
+      active: activeStep === 1,
+    },
+    {
+      id: 'confirmed',
+      label: order.status === 'hold' ? 'On Hold / Verify' : 'Verified & Packed',
+      sublabel: order.verifiedBy
+        ? `Verified by ${order.verifiedBy}`
+        : order.holdReason || 'Ready for dispatch verification',
+      timeText: order.confirmedAt
+        ? formatOrderDateTime(order.confirmedAt)
+        : order.status === 'hold'
+        ? 'Action needed'
+        : 'Pending',
+      done: activeStep >= 2 && order.status !== 'placed' && order.status !== 'hold',
+      active: activeStep === 2,
+      isDanger: order.status === 'cancelled',
+    },
+    {
+      id: 'booked',
+      label: 'Courier Pickup & Hub',
+      sublabel: order.courier
+        ? `${order.courier}${order.trackingCode ? ` · ${order.trackingCode}` : ''}`
+        : 'Not booked yet',
+      timeText: order.sentAt ? formatOrderDateTime(order.sentAt) : 'Waiting pickup',
+      done: activeStep >= 3 && !order.cancelledAt,
+      active: activeStep === 3,
+    },
+    {
+      id: 'transit',
+      label: 'Transit / Destination Hub',
+      sublabel: destination || order.address,
+      timeText:
+        activeStep >= 4
+          ? order.courierStatus === 'pending'
+            ? 'Rider assigned'
+            : isNegativeTerminal
+            ? 'Return transit'
+            : 'Reached destination'
+          : 'In queue',
+      done: activeStep >= 4 && !order.cancelledAt,
+      active: activeStep === 4,
+      isDanger: order.status === 'return' || order.courierStatus === 'cancelled',
+    },
+    {
+      id: 'delivered',
+      label:
+        order.status === 'return' || order.courierStatus === 'cancelled'
+          ? 'Returned'
+          : order.status === 'cancelled'
+          ? 'Cancelled'
+          : 'Delivered',
+      sublabel:
+        order.status === 'received' || order.courierStatus === 'delivered'
+          ? `COD Collected ৳${order.codAmountBDT.toLocaleString()}`
+          : order.returnAcceptedAt
+          ? `Restocked · ${formatOrderDateTime(order.returnAcceptedAt)}`
+          : order.cancelledAt
+          ? formatOrderDateTime(order.cancelledAt)
+          : 'Awaiting delivery completion',
+      timeText:
+        order.status === 'received' || order.courierStatus === 'delivered'
+          ? 'Completed'
+          : isNegativeTerminal
+          ? 'Closed'
+          : 'Pending',
+      done: activeStep >= 5 || isNegativeTerminal,
+      active: activeStep === 5,
+      isDanger: isNegativeTerminal,
+    },
+  ];
+
+  return {
+    headline,
+    currentLocation,
+    badgeClass,
+    activeStep,
+    progressPct,
+    steps,
+    destination,
+  };
 }
 
 // ==================== 1. CREATE ORDER VIEW ====================
@@ -78,6 +292,9 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
   const [productSearch, setProductSearch] = useState('');
   const [pickerColors, setPickerColors] = useState<Record<string, string>>({});
   const [rateOverride, setRateOverride] = useState<number | undefined>(undefined);
+  const [countsOverride, setCountsOverride] = useState<
+    { total: number; delivered: number; failed?: number } | undefined
+  >(undefined);
 
   const orderCfg = state.shopSettings.orderSettings;
   const autoHoldThreshold = orderCfg.autoHoldBelowPct ?? 50;
@@ -85,9 +302,10 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
 
   const liveTrust = useMemo(() => {
     const cleaned = phone.replace(/\D/g, '');
-    if (cleaned.length < 6 && rateOverride === undefined) return null;
+    if (cleaned.length < 6 && rateOverride === undefined && !countsOverride) return null;
     return evaluateCustomerTrustFromOrders(state.orders, phone, {
       explicitRateOverride: rateOverride,
+      explicitCountsOverride: countsOverride,
       autoHoldBelowPct: autoHoldThreshold,
       autoHoldEnabled,
       signalGradeB: orderCfg.signalGradeB ?? true,
@@ -96,6 +314,7 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
     state.orders,
     phone,
     rateOverride,
+    countsOverride,
     autoHoldThreshold,
     autoHoldEnabled,
     orderCfg.signalGradeB,
@@ -324,11 +543,20 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
               </div>
               {liveTrust && (
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${liveTrust.gradeInfo.badgeClass}`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                    liveTrust.isNewCustomer
+                      ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70'
+                      : liveTrust.gradeInfo.badgeClass
+                  }`}
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${liveTrust.gradeInfo.dotClass}`} />
-                  {liveTrust.gradeInfo.titleBn} ({liveTrust.successRate}%) ·{' '}
-                  {liveTrust.priorOrdersCount} prior
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      liveTrust.isNewCustomer ? 'bg-sky-500' : liveTrust.gradeInfo.dotClass
+                    }`}
+                  />
+                  {liveTrust.isNewCustomer
+                    ? 'New Customer · নতুন (0/0)'
+                    : `${liveTrust.gradeInfo.titleBn} · রেশিও ${liveTrust.courierRatioFraction} (${liveTrust.successRate}%)`}
                 </span>
               )}
             </div>
@@ -350,47 +578,107 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
                   <span className="font-semibold text-slate-500">Courier Ratio Check:</span>
                   {[
-                    { label: 'Auto History', val: undefined },
-                    { label: 'Grade A (92%)', val: 92 },
-                    { label: 'Grade B (64%)', val: 64 },
-                    { label: 'Grade C Risk (38%)', val: 38 },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => setRateOverride(opt.val)}
-                      className={`px-2 py-0.5 rounded-md font-semibold border cursor-pointer transition-colors ${
-                        rateOverride === opt.val
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-orange-600 dark:border-orange-600'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                    { label: 'Auto History', val: undefined, counts: undefined },
+                    {
+                      label: '10/8 · Grade A (80%)',
+                      val: 80,
+                      counts: { total: 10, delivered: 8, failed: 2 },
+                    },
+                    {
+                      label: '10/6 · Grade B (60%)',
+                      val: 60,
+                      counts: { total: 10, delivered: 6, failed: 4 },
+                    },
+                    {
+                      label: '10/4 · Grade C Risk (40%)',
+                      val: 40,
+                      counts: { total: 10, delivered: 4, failed: 6 },
+                    },
+                  ].map((opt) => {
+                    const active =
+                      opt.val === undefined
+                        ? rateOverride === undefined && !countsOverride
+                        : rateOverride === opt.val && countsOverride?.total === opt.counts?.total;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => {
+                          setRateOverride(opt.val);
+                          setCountsOverride(opt.counts);
+                        }}
+                        className={`px-2 py-0.5 rounded-md font-semibold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-orange-600 dark:border-orange-600'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {liveTrust && (
                 <div
-                  className={`p-3 rounded-xl border text-xs space-y-1.5 ${liveTrust.gradeInfo.cardClass}`}
+                  className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                    liveTrust.isNewCustomer
+                      ? 'bg-sky-50/80 border-sky-200 text-sky-950 dark:bg-sky-950/30 dark:border-sky-800/60 dark:text-sky-100'
+                      : liveTrust.gradeInfo.cardClass
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold inline-flex items-center gap-1.5">
-                      {liveTrust.gradeInfo.grade === 'C' ? (
+                      {liveTrust.isNewCustomer ? (
+                        <Sparkles className="w-4 h-4 text-sky-600 shrink-0" />
+                      ) : liveTrust.gradeInfo.grade === 'C' ? (
                         <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
                       ) : liveTrust.gradeInfo.grade === 'B' ? (
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                       ) : (
                         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                       )}
-                      {liveTrust.gradeInfo.titleBn} ({liveTrust.gradeInfo.rangeLabel})
+                      {liveTrust.isNewCustomer
+                        ? 'New Customer · নতুন কাস্টমার'
+                        : `${liveTrust.gradeInfo.titleBn} (${liveTrust.gradeInfo.rangeLabel})`}
                     </span>
-                    <span className="font-extrabold tabular-nums">
-                      Success {liveTrust.successRate}% · Fail {100 - liveTrust.successRate}%
+                    <span className="px-2.5 py-0.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-current/15 font-extrabold tabular-nums">
+                      কুরিয়ার রেশিও: {liveTrust.courierRatioFraction}{' '}
+                      {!liveTrust.isNewCustomer && `(${liveTrust.successRate}%)`}
                     </span>
                   </div>
-                  <p className="text-[11px] opacity-90">{liveTrust.gradeInfo.actionHintBn}</p>
+
+                  {liveTrust.isNewCustomer ? (
+                    <p className="text-[11px] opacity-90">
+                      এই নাম্বারে পূর্বে কোনো অর্ডার পাওয়া যায়নি — এটি একজন <strong>নতুন (New)</strong> কাস্টমার।
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 pt-0.5">
+                      <div className="rounded-lg bg-white/75 dark:bg-slate-900/60 px-2.5 py-1.5 border border-black/5 dark:border-white/10">
+                        <p className="text-[10px] opacity-70">মোট অর্ডার</p>
+                        <p className="text-xs font-extrabold tabular-nums">
+                          {liveTrust.priorOrdersCount} টি
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white/75 dark:bg-slate-900/60 px-2.5 py-1.5 border border-black/5 dark:border-white/10">
+                        <p className="text-[10px] opacity-70">ডেলিভারি কনফার্ম</p>
+                        <p className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {liveTrust.deliveredCount} টি
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white/75 dark:bg-slate-900/60 px-2.5 py-1.5 border border-black/5 dark:border-white/10">
+                        <p className="text-[10px] opacity-70">রিটার্ন / ক্যানসেল</p>
+                        <p className="text-xs font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
+                          {liveTrust.failedCount} টি
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {!liveTrust.isNewCustomer && (
+                    <p className="text-[11px] opacity-90">{liveTrust.gradeInfo.actionHintBn}</p>
+                  )}
                   {liveTrust.shouldAutoHold && (
                     <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
                       ⛔ এই অর্ডারটি সাবমিট করলে অটোমেটিক Hold অবস্থায় যাবে এবং Verify & Confirm করার পর ডেলিভারি যাবে।
@@ -805,6 +1093,7 @@ export const OrdersListView: React.FC<{
     bulkConfirmOrders,
     sendOrdersToCourier,
     updateCourierStatus,
+    updateOrderTrackingDetails,
     markOrderReturnedWithRemark,
     showToast,
   } = usePortalStore();
@@ -828,6 +1117,32 @@ export const OrdersListView: React.FC<{
   const [orderReturnRestock, setOrderReturnRestock] = useState(true);
   const [verifyTargetOrder, setVerifyTargetOrder] = useState<PortalOrder | null>(null);
   const [verifyCallNote, setVerifyCallNote] = useState('');
+
+  // Order & Parcel Tracking Modal state
+  const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
+  const [trackQuickLookup, setTrackQuickLookup] = useState('');
+  const [trackEditCourier, setTrackEditCourier] = useState<CourierName>('Steadfast');
+  const [trackEditCode, setTrackEditCode] = useState('');
+  const [trackEditConsignment, setTrackEditConsignment] = useState('');
+  const [trackEditCourierStatus, setTrackEditCourierStatus] = useState<CourierStatus>('not_booked');
+  const [trackEditNote, setTrackEditNote] = useState('');
+
+  const trackedOrder = useMemo(
+    () => (trackingOrderId ? state.orders.find((o) => o.id === trackingOrderId) || null : null),
+    [state.orders, trackingOrderId]
+  );
+
+  const openTrackingModal = (order: PortalOrder) => {
+    setTrackingOrderId(order.id);
+    setTrackQuickLookup(order.orderNumber);
+    setTrackEditCourier(
+      order.courier || state.couriers.find((c) => c.isDefault)?.id || 'Steadfast'
+    );
+    setTrackEditCode(order.trackingCode || '');
+    setTrackEditConsignment(order.consignmentId || '');
+    setTrackEditCourierStatus(order.courierStatus);
+    setTrackEditNote(order.courierNote || '');
+  };
 
   const autoHoldThreshold = state.shopSettings.orderSettings.autoHoldBelowPct ?? 50;
   const requireConfirm =
@@ -888,6 +1203,11 @@ export const OrdersListView: React.FC<{
           o.orderNumber.toLowerCase().includes(q) ||
           o.customerName.toLowerCase().includes(q) ||
           o.customerPhone.toLowerCase().includes(q) ||
+          (o.trackingCode || '').toLowerCase().includes(q) ||
+          (o.consignmentId || '').toLowerCase().includes(q) ||
+          (o.address || '').toLowerCase().includes(q) ||
+          (o.district || '').toLowerCase().includes(q) ||
+          (o.thana || '').toLowerCase().includes(q) ||
           (o.companyName || '').toLowerCase().includes(q) ||
           o.items.some((i) => i.productName.toLowerCase().includes(q));
         if (!hit) return false;
@@ -1026,7 +1346,7 @@ export const OrdersListView: React.FC<{
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Order no., name, phone"
+              placeholder="Order no., tracking ID, name, phone"
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none"
             />
           </div>
@@ -1127,13 +1447,29 @@ export const OrdersListView: React.FC<{
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('create-order')}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs shrink-0 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" /> Create order
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const target = filtered[0] || state.orders[0];
+              if (target) {
+                openTrackingModal(target);
+              } else {
+                showToast('No orders available to track.');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 cursor-pointer"
+          >
+            <Navigation className="w-3.5 h-3.5" /> Track Parcel
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('create-order')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Create order
+          </button>
+        </div>
       </div>
 
       {/* Bulk Action Bar */}
@@ -1223,6 +1559,8 @@ export const OrdersListView: React.FC<{
                 autoHoldThreshold
               );
               const deliveryBlocked = isOrderDeliveryBlocked(order, requireConfirm);
+              const ratioSummary = formatOrderCourierRatio(state.orders, order);
+              const trackingSnap = getParcelTrackingSnapshot(order);
 
               return (
                 <tr
@@ -1257,11 +1595,25 @@ export const OrdersListView: React.FC<{
                         }`}
                       />
                       <div>
-                        <p className="font-bold text-slate-900 dark:text-white tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => openTrackingModal(order)}
+                          className="font-bold text-slate-900 dark:text-white tabular-nums hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline cursor-pointer text-left"
+                          title="Click to track product location & full order details"
+                        >
                           #{order.orderNumber}
+                        </button>
+                        <p
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums mt-0.5"
+                          title={`Placed at ${new Date(order.createdAt).toLocaleString()}`}
+                        >
+                          <Clock className="w-3 h-3 text-orange-500 shrink-0" />
+                          <span>{formatOrderDateTime(order.createdAt)}</span>
                         </p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[10px] text-slate-400 tabular-nums">
                           {formatRelativeTime(order.createdAt)}
+                          {order.confirmedAt ? ` · Conf ${formatShortTime(order.confirmedAt)}` : ''}
+                          {order.sentAt ? ` · Sent ${formatShortTime(order.sentAt)}` : ''}
                         </p>
                         <div className="flex flex-wrap items-center gap-1 mt-1">
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
@@ -1297,8 +1649,21 @@ export const OrdersListView: React.FC<{
                           {order.companyName}
                         </span>
                       )}
-                      <span className="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
-                        {order.customerPriorOrders} orders
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                          ratioSummary.isNew
+                            ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                            : 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                        }`}
+                        title={
+                          ratioSummary.isNew
+                            ? 'New Customer (No prior deliveries)'
+                            : `মোট ${ratioSummary.total}টি অর্ডার · ${ratioSummary.delivered} ডেলিভারি কনফার্ম · ${ratioSummary.returnedOrCancelled} রিটার্ন`
+                        }
+                      >
+                        {ratioSummary.isNew
+                          ? 'New (নতুন)'
+                          : `Ratio ${ratioSummary.fractionLabel}`}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-extrabold ${gradeInfo.badgeClass}`}
@@ -1324,31 +1689,38 @@ export const OrdersListView: React.FC<{
                       {order.address} ({order.division})
                     </p>
                     {/* Customer Courier Success Rate Ratio Bar */}
-                    <div className="mt-1.5 flex items-center gap-1.5 max-w-[180px]">
-                      <span
-                        className={`text-[10px] font-bold tabular-nums ${
-                          gradeInfo.grade === 'A'
-                            ? 'text-emerald-600'
-                            : gradeInfo.grade === 'B'
-                            ? 'text-amber-600'
-                            : 'text-rose-600'
-                        }`}
-                      >
-                        {order.customerSuccessRate}%
-                      </span>
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden flex">
-                        <div
-                          className={`${gradeInfo.barClass} h-full`}
-                          style={{ width: `${order.customerSuccessRate}%` }}
-                        />
-                        <div
-                          className="bg-rose-500/80 h-full"
-                          style={{ width: `${failRate}%` }}
-                        />
+                    <div className="mt-1.5 space-y-0.5 max-w-[200px]">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-[10px] font-bold tabular-nums ${
+                            gradeInfo.grade === 'A'
+                              ? 'text-emerald-600'
+                              : gradeInfo.grade === 'B'
+                              ? 'text-amber-600'
+                              : 'text-rose-600'
+                          }`}
+                        >
+                          {order.customerSuccessRate}%
+                        </span>
+                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden flex">
+                          <div
+                            className={`${gradeInfo.barClass} h-full`}
+                            style={{ width: `${order.customerSuccessRate}%` }}
+                          />
+                          <div
+                            className="bg-rose-500/80 h-full"
+                            style={{ width: `${failRate}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] font-bold text-rose-500 tabular-nums">
+                          {failRate}%
+                        </span>
                       </div>
-                      <span className="text-[10px] font-bold text-rose-500 tabular-nums">
-                        {failRate}%
-                      </span>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {ratioSummary.isNew
+                          ? 'নতুন কাস্টমার (New)'
+                          : `কুরিয়ার রেশিও: ${ratioSummary.fractionLabel} (${ratioSummary.delivered} কনফার্ম · ${ratioSummary.returnedOrCancelled} রিটার্ন)`}
+                      </p>
                     </div>
 
                     {/* Risk / Auto-Hold Signal Banner */}
@@ -1468,6 +1840,16 @@ export const OrdersListView: React.FC<{
                     ) : (
                       <p className="text-[11px] text-slate-400">No courier yet</p>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => openTrackingModal(order)}
+                      className="mt-1 inline-flex items-center gap-1 text-[10px] text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium cursor-pointer text-left"
+                      title={`${trackingSnap.headline} · ${trackingSnap.currentLocation}`}
+                    >
+                      <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
+                      <span className="truncate max-w-[185px]">{trackingSnap.currentLocation}</span>
+                    </button>
                   </td>
 
                   <td className="py-3.5 px-4 align-top text-right">
@@ -1553,6 +1935,14 @@ export const OrdersListView: React.FC<{
                         )}
                       <button
                         type="button"
+                        onClick={() => openTrackingModal(order)}
+                        title="Track product location & full order details"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-semibold hover:bg-indigo-600 dark:hover:bg-indigo-600 cursor-pointer"
+                      >
+                        <Navigation className="w-3 h-3" /> Track
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setStickerOrders([order])}
                         title="Print Invoice / Shipping Label"
                         className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -1629,6 +2019,9 @@ export const OrdersListView: React.FC<{
                     <div>
                       <p className="text-[10px] text-slate-500 uppercase">Invoice / Order ID</p>
                       <p className="font-mono font-bold text-sm">#{o.orderNumber}</p>
+                      <p className="text-[10px] text-slate-500 tabular-nums">
+                        {formatOrderDateTime(o.createdAt)}
+                      </p>
                     </div>
                     <div className="text-right">
                       <p className="text-[10px] text-slate-500 uppercase">COD Payable</p>
@@ -1902,6 +2295,459 @@ export const OrdersListView: React.FC<{
           </form>
         </div>
       )}
+
+      {/* Order & Product Location Tracking Details Modal */}
+      {trackedOrder && (() => {
+        const snap = getParcelTrackingSnapshot(trackedOrder);
+        const mod = state.moderators.find((m) => m.id === trackedOrder.moderatorId);
+        const gradeInfo = classifyCustomerGrade(
+          trackedOrder.customerSuccessRate,
+          autoHoldThreshold
+        );
+        const deliveryBlocked = isOrderDeliveryBlocked(trackedOrder, requireConfirm);
+        const externalUrl = getCourierExternalTrackingUrl(
+          trackedOrder.courier,
+          trackedOrder.trackingCode || trackedOrder.consignmentId
+        );
+
+        const handleQuickSwitch = (e: React.FormEvent) => {
+          e.preventDefault();
+          const q = trackQuickLookup.trim().toLowerCase();
+          if (!q) return;
+          const found = state.orders.find(
+            (o) =>
+              o.orderNumber.toLowerCase().includes(q) ||
+              (o.trackingCode || '').toLowerCase().includes(q) ||
+              (o.consignmentId || '').toLowerCase().includes(q) ||
+              o.customerPhone.toLowerCase().includes(q)
+          );
+          if (found) {
+            openTrackingModal(found);
+          } else {
+            showToast(`No order or parcel found matching "${trackQuickLookup.trim()}"`);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setTrackingOrderId(null)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Top Bar */}
+              <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <Navigation className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                        Order #{trackedOrder.orderNumber} Tracking
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold capitalize ${statusBadge(
+                          trackedOrder.status
+                        )}`}
+                      >
+                        {trackedOrder.status}
+                      </span>
+                      {trackedOrder.courier && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                          {trackedOrder.courier}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                      Placed: {formatOrderDateTime(trackedOrder.createdAt)} ({formatRelativeTime(trackedOrder.createdAt)})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <form onSubmit={handleQuickSwitch} className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={trackQuickLookup}
+                      onChange={(e) => setTrackQuickLookup(e.target.value)}
+                      placeholder="Order # / Tracking / Phone"
+                      className="w-40 sm:w-48 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-semibold cursor-pointer hover:bg-indigo-600"
+                    >
+                      Find
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    onClick={() => setTrackingOrderId(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-5 text-xs">
+                {/* Live Location & Status Summary Banner */}
+                <div className={`p-4 rounded-2xl border ${snap.badgeClass}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">
+                        Live Product & Parcel Location
+                      </p>
+                      <p className="text-sm font-extrabold">{snap.headline}</p>
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>{snap.currentLocation}</span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {trackedOrder.trackingCode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(trackedOrder.trackingCode!);
+                            showToast(`Copied tracking ID: ${trackedOrder.trackingCode}`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-current/20 font-mono text-[11px] font-bold cursor-pointer"
+                        >
+                          TRK: {trackedOrder.trackingCode} <Copy className="w-3 h-3" />
+                        </button>
+                      )}
+                      {externalUrl && (
+                        <a
+                          href={externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-indigo-700"
+                        >
+                          Live {trackedOrder.courier} Portal <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Visual Progress Bar */}
+                  <div className="mt-3.5 h-2 rounded-full bg-white/60 dark:bg-slate-900/50 overflow-hidden">
+                    <div
+                      className="h-full bg-current transition-all duration-300 rounded-full"
+                      style={{ width: `${snap.progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* 5-Stage Shipment Timeline */}
+                <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3">
+                    Parcel Route & Timeline Details
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                    {snap.steps.map((st, idx) => (
+                      <div
+                        key={st.id}
+                        className={`p-2.5 rounded-xl border transition-colors ${
+                          st.active
+                            ? st.isDanger
+                              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800'
+                              : 'bg-white dark:bg-slate-900 border-indigo-400 dark:border-indigo-600 shadow-2xs'
+                            : st.done
+                            ? 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800/60'
+                            : 'bg-white/50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 opacity-70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span
+                            className={`w-5 h-5 rounded-full text-[10px] font-extrabold flex items-center justify-center ${
+                              st.isDanger && st.done
+                                ? 'bg-rose-600 text-white'
+                                : st.done
+                                ? 'bg-emerald-600 text-white'
+                                : st.active
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {st.done && !st.isDanger ? '✓' : idx + 1}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            Step {idx + 1}
+                          </span>
+                        </div>
+                        <p className="font-bold text-slate-900 dark:text-white text-[11px]">
+                          {st.label}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                          {st.sublabel}
+                        </p>
+                        <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums mt-1">
+                          {st.timeText}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Product Items & Customer Destination Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Products & COD Details */}
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Package className="w-4 h-4 text-orange-500" />
+                        Products in Parcel ({trackedOrder.items.reduce((s, i) => s + i.quantity, 0)} pcs)
+                      </p>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {trackedOrder.orderType === 'wholesale' ? 'Wholesale' : 'Retail'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {trackedOrder.items.map((item, idx) => (
+                        <div
+                          key={`${item.productId}-${idx}`}
+                          className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.productName}
+                                className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center shrink-0">
+                                <Package className="w-4 h-4 text-slate-500" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 dark:text-white truncate">
+                                {item.productName}
+                              </p>
+                              <p className="text-[10px] text-slate-500">
+                                {item.variant} · ৳{item.unitPriceBDT.toLocaleString()} × {item.quantity}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                            ৳{(item.unitPriceBDT * item.quantity).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-[11px]">
+                      <div className="flex justify-between text-slate-500">
+                        <span>Subtotal</span>
+                        <span className="tabular-nums">৳{trackedOrder.subtotalBDT.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-500">
+                        <span>Delivery ({trackedOrder.deliveryZoneName})</span>
+                        <span className="tabular-nums">৳{trackedOrder.deliveryChargeBDT.toLocaleString()}</span>
+                      </div>
+                      {trackedOrder.discountBDT > 0 && (
+                        <div className="flex justify-between text-emerald-600 font-semibold">
+                          <span>Discount</span>
+                          <span className="tabular-nums">-৳{trackedOrder.discountBDT.toLocaleString()}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-extrabold text-sm text-slate-900 dark:text-white pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>COD Payable</span>
+                        <span className="tabular-nums">৳{trackedOrder.codAmountBDT.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Customer & Delivery Destination */}
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        Customer & Destination
+                      </p>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${gradeInfo.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${gradeInfo.dotClass}`} />
+                        {gradeInfo.shortLabel} ({trackedOrder.customerSuccessRate}%)
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900 dark:text-white text-sm">
+                          {trackedOrder.customerName}
+                        </p>
+                        <a
+                          href={`tel:${trackedOrder.customerPhone}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700"
+                        >
+                          <Phone className="w-3 h-3" /> {trackedOrder.customerPhone}
+                        </a>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300">
+                        {trackedOrder.address}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Zone: {[trackedOrder.thana, trackedOrder.district, trackedOrder.division].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40">
+                        <p className="text-slate-400 text-[10px]">Source / Channel</p>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">
+                          {trackedOrder.source} ({trackedOrder.entryMode})
+                        </p>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40">
+                        <p className="text-slate-400 text-[10px]">Handled By</p>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">
+                          {mod ? mod.name : 'System / Admin'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {(trackedOrder.courierNote || trackedOrder.cancelOrReturnReason || trackedOrder.returnRemark) && (
+                      <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px]">
+                        <p className="font-bold text-amber-800 dark:text-amber-300">Order / Hub Note:</p>
+                        <p className="text-slate-700 dark:text-slate-300 mt-0.5">
+                          {trackedOrder.returnRemark || trackedOrder.cancelOrReturnReason || trackedOrder.courierNote}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setStickerOrders([trackedOrder])}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print Label
+                      </button>
+                      {!trackedOrder.trackingCode && !deliveryBlocked && (
+                        <button
+                          type="button"
+                          onClick={() => sendOrdersToCourier([trackedOrder.id], trackEditCourier)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+                        >
+                          <Truck className="w-3.5 h-3.5" /> Book {trackEditCourier} Now
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Tracking & Courier Update Form */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    updateOrderTrackingDetails(trackedOrder.id, {
+                      courier: trackEditCourier,
+                      trackingCode: trackEditCode,
+                      consignmentId: trackEditConsignment,
+                      courierStatus: trackEditCourierStatus,
+                      courierNote: trackEditNote,
+                    });
+                  }}
+                  className="border border-slate-200 dark:border-slate-800 rounded-2xl p-4 bg-slate-50/70 dark:bg-slate-800/30 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      Update Tracking ID, Parcel Status & Hub Location Note
+                    </p>
+                    {trackedOrder.consignmentId && (
+                      <span className="font-mono text-[11px] text-slate-500">
+                        Consignment: {trackedOrder.consignmentId}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Courier Partner
+                      </label>
+                      <select
+                        value={trackEditCourier}
+                        onChange={(e) => setTrackEditCourier(e.target.value as CourierName)}
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+                      >
+                        {state.couriers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Tracking Code
+                      </label>
+                      <input
+                        type="text"
+                        value={trackEditCode}
+                        onChange={(e) => setTrackEditCode(e.target.value)}
+                        placeholder="e.g. SF-1049281"
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Consignment ID
+                      </label>
+                      <input
+                        type="text"
+                        value={trackEditConsignment}
+                        onChange={(e) => setTrackEditConsignment(e.target.value)}
+                        placeholder="e.g. PT-98112"
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Parcel Stage / Courier Status
+                      </label>
+                      <select
+                        value={trackEditCourierStatus}
+                        onChange={(e) => setTrackEditCourierStatus(e.target.value as CourierStatus)}
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+                      >
+                        <option value="not_booked">Not Booked</option>
+                        <option value="in_review">In Review / Hub Pickup</option>
+                        <option value="pending">On the way (Out for Delivery)</option>
+                        <option value="delivered">Delivered</option>
+                        <option value="partial_delivered">Partially Delivered</option>
+                        <option value="cancelled">Returned / Cancelled</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={trackEditNote}
+                      onChange={(e) => setTrackEditNote(e.target.value)}
+                      placeholder="Location / Hub update note (e.g. Reached Chattogram Panchlaish hub, rider assigned)"
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Save Tracking Update
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
@@ -2047,6 +2893,9 @@ export const PreOrdersView: React.FC = () => {
                 )}
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-3 h-3" /> Follow up: {pre.followUpDate}
+                </span>
+                <span className="text-slate-400 tabular-nums">
+                  Created: {formatOrderDateTime(pre.createdAt)}
                 </span>
               </div>
             </div>
@@ -2411,8 +3260,12 @@ export const ReturnOrdersView: React.FC = () => {
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-bold text-sm font-mono">#{order.orderNumber}</span>
+                      <span className="text-slate-400">·</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
+                        <Clock className="w-3 h-3" /> {formatOrderDateTime(order.createdAt)}
+                      </span>
                       <span className="text-slate-400">·</span>
                       <span className="font-semibold text-rose-600">
                         {order.courier || 'Courier'} {order.trackingCode ? `· ${order.trackingCode}` : ''}

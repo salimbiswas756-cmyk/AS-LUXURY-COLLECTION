@@ -38,6 +38,14 @@ interface PathaoServerSession {
   expiresAt: number;
   stores: PathaoStoreItem[];
   selectedStoreId: number | null;
+  defaultDeliveryType: 48 | 12;
+  defaultItemType: 2 | 1;
+  defaultWeightKg: number;
+  webhookSecret: string;
+  lastWebhookAt: string | null;
+  lastWebhookStatus: string | null;
+  settingsConfirmed: boolean;
+  confirmedAt: string | null;
   connected: boolean;
   lastVerifiedAt: string | null;
   lastError: string | null;
@@ -59,6 +67,14 @@ const pathaoSession: PathaoServerSession = {
   expiresAt: 0,
   stores: [],
   selectedStoreId: process.env.PATHAO_STORE_ID ? Number(process.env.PATHAO_STORE_ID) || null : null,
+  defaultDeliveryType: 48,
+  defaultItemType: 2,
+  defaultWeightKg: 0.5,
+  webhookSecret: (process.env.PATHAO_WEBHOOK_SECRET || '').trim(),
+  lastWebhookAt: null,
+  lastWebhookStatus: null,
+  settingsConfirmed: false,
+  confirmedAt: null,
   connected: false,
   lastVerifiedAt: null,
   lastError: null,
@@ -155,6 +171,14 @@ function buildPublicPathaoStatus() {
       : '',
     stores: pathaoSession.stores,
     selectedStoreId: pathaoSession.selectedStoreId,
+    defaultDeliveryType: pathaoSession.defaultDeliveryType,
+    defaultItemType: pathaoSession.defaultItemType,
+    defaultWeightKg: pathaoSession.defaultWeightKg,
+    webhookSecretConfigured: Boolean(pathaoSession.webhookSecret),
+    lastWebhookAt: pathaoSession.lastWebhookAt,
+    lastWebhookStatus: pathaoSession.lastWebhookStatus,
+    settingsConfirmed: pathaoSession.settingsConfirmed,
+    confirmedAt: pathaoSession.confirmedAt,
     lastVerifiedAt: pathaoSession.lastVerifiedAt,
     lastError: pathaoSession.lastError,
   };
@@ -373,12 +397,76 @@ async function startServer() {
     res.json({ ok: true, selectedStoreId: storeId });
   });
 
+  app.get('/api/couriers/pathao/stores', async (_req: Request, res: Response) => {
+    try {
+      if (!pathaoSession.connected && !hasEnvCredentials()) {
+        res.status(400).json({ ok: false, error: 'Pathao OAuth is not connected yet.' });
+        return;
+      }
+      const token = await issuePathaoAccessToken(pathaoSession);
+      const stores = await fetchPathaoStores(getBaseUrl(pathaoSession.environment), token);
+      pathaoSession.stores = stores;
+      if (!pathaoSession.selectedStoreId && stores.length > 0) {
+        const def = stores.find((s) => s.is_default_store === 1) || stores[0];
+        pathaoSession.selectedStoreId = def.store_id;
+      }
+      res.json({ ok: true, stores, selectedStoreId: pathaoSession.selectedStoreId });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to sync stores from Pathao.',
+      });
+    }
+  });
+
+  app.post('/api/couriers/pathao/settings', (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      environment?: unknown;
+      selectedStoreId?: unknown;
+      defaultDeliveryType?: unknown;
+      defaultItemType?: unknown;
+      defaultWeightKg?: unknown;
+      webhookSecret?: unknown;
+      settingsConfirmed?: unknown;
+    };
+
+    if (body.environment === 'live' || body.environment === 'sandbox') {
+      pathaoSession.environment = body.environment;
+    }
+    if (body.selectedStoreId !== undefined) {
+      const sid = Number(body.selectedStoreId);
+      if (Number.isFinite(sid) && sid > 0) {
+        pathaoSession.selectedStoreId = sid;
+      }
+    }
+    if (body.defaultDeliveryType === 12 || body.defaultDeliveryType === 48) {
+      pathaoSession.defaultDeliveryType = body.defaultDeliveryType;
+    }
+    if (body.defaultItemType === 1 || body.defaultItemType === 2) {
+      pathaoSession.defaultItemType = body.defaultItemType;
+    }
+    if (typeof body.defaultWeightKg === 'number' && Number.isFinite(body.defaultWeightKg)) {
+      pathaoSession.defaultWeightKg = Math.max(0.1, Math.min(20, body.defaultWeightKg));
+    }
+    if (typeof body.webhookSecret === 'string') {
+      pathaoSession.webhookSecret = body.webhookSecret.trim();
+    }
+    if (body.settingsConfirmed === true) {
+      pathaoSession.settingsConfirmed = true;
+      pathaoSession.confirmedAt = new Date().toISOString();
+    }
+
+    res.json({ ok: true, ...buildPublicPathaoStatus() });
+  });
+
   app.post('/api/couriers/pathao/disconnect', (_req: Request, res: Response) => {
     pathaoSession.accessToken = '';
     pathaoSession.refreshToken = '';
     pathaoSession.expiresAt = 0;
     pathaoSession.stores = [];
     pathaoSession.selectedStoreId = null;
+    pathaoSession.settingsConfirmed = false;
+    pathaoSession.confirmedAt = null;
     pathaoSession.connected = false;
     pathaoSession.lastVerifiedAt = null;
     pathaoSession.lastError = null;
@@ -423,6 +511,9 @@ async function startServer() {
       }
 
       const body = req.body as {
+        deliveryType?: number;
+        itemType?: number;
+        defaultWeightKg?: number;
         orders?: Array<{
           orderId: string;
           orderNumber: string;
@@ -441,6 +532,19 @@ async function startServer() {
         res.status(400).json({ ok: false, error: 'No orders provided.' });
         return;
       }
+
+      const resolvedDeliveryType =
+        body.deliveryType === 12 || body.deliveryType === 48
+          ? body.deliveryType
+          : pathaoSession.defaultDeliveryType;
+      const resolvedItemType =
+        body.itemType === 1 || body.itemType === 2
+          ? body.itemType
+          : pathaoSession.defaultItemType;
+      const resolvedWeight =
+        typeof body.defaultWeightKg === 'number' && Number.isFinite(body.defaultWeightKg)
+          ? Math.max(0.1, Math.min(20, body.defaultWeightKg))
+          : pathaoSession.defaultWeightKg;
 
       const results: Array<{
         orderId: string;
@@ -468,11 +572,11 @@ async function startServer() {
             recipient_name: String(ord.recipientName || 'Customer').slice(0, 100),
             recipient_phone: cleanPhone,
             recipient_address: String(ord.recipientAddress || 'Dhaka, Bangladesh').slice(0, 220),
-            delivery_type: 48,
-            item_type: 2,
+            delivery_type: resolvedDeliveryType,
+            item_type: resolvedItemType,
             special_instruction: String(ord.specialInstruction || '').slice(0, 250),
             item_quantity: Math.max(1, Number(ord.itemQuantity) || 1),
-            item_weight: 0.5,
+            item_weight: resolvedWeight,
             item_description: String(ord.itemDescription || 'Fashion Item').slice(0, 200),
             amount_to_collect: Math.max(0, Math.round(Number(ord.codAmountBDT) || 0)),
           }),
@@ -507,14 +611,31 @@ async function startServer() {
 
   // Pathao Webhook receiver endpoint
   app.post('/api/couriers/pathao/webhook', (req: Request, res: Response) => {
+    const incomingSecret = req.get('x-pathao-signature') || '';
+    if (pathaoSession.webhookSecret && incomingSecret && incomingSecret !== pathaoSession.webhookSecret) {
+      res.status(401).json({ received: false, error: 'Invalid X-PATHAO-Signature header.' });
+      return;
+    }
+
     const body = (req.body || {}) as {
       consignment_id?: unknown;
       order_status?: unknown;
+      event?: unknown;
     };
+    const statusText =
+      typeof body.order_status === 'string'
+        ? body.order_status
+        : typeof body.event === 'string'
+        ? body.event
+        : 'webhook_ping';
+    pathaoSession.lastWebhookAt = new Date().toISOString();
+    pathaoSession.lastWebhookStatus = statusText;
+
     res.status(202).json({
       received: true,
       consignmentId: typeof body.consignment_id === 'string' ? body.consignment_id : null,
-      status: typeof body.order_status === 'string' ? body.order_status : null,
+      status: statusText,
+      receivedAt: pathaoSession.lastWebhookAt,
     });
   });
 

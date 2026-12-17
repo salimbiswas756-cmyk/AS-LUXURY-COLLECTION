@@ -19,9 +19,11 @@ export interface CustomerGradeInfo {
 export interface CustomerTrustEvaluation {
   phoneNormalized: string;
   priorOrdersCount: number;
+  confirmedCount: number;
   deliveredCount: number;
   failedCount: number;
   successRate: number;
+  courierRatioFraction: string;
   gradeInfo: CustomerGradeInfo;
   isNewCustomer: boolean;
   shouldAutoHold: boolean;
@@ -109,6 +111,7 @@ export function evaluateCustomerTrustFromOrders(
   phone: string,
   options?: {
     explicitRateOverride?: number;
+    explicitCountsOverride?: { total: number; delivered: number; failed?: number };
     autoHoldBelowPct?: number;
     autoHoldEnabled?: boolean;
     signalGradeB?: boolean;
@@ -123,64 +126,178 @@ export function evaluateCustomerTrustFromOrders(
     ? orders.filter((o) => normalizePhoneDigits(o.customerPhone) === normalized)
     : [];
 
-  let deliveredCount = 0;
-  let failedCount = 0;
+  let localDelivered = 0;
+  let localConfirmed = 0;
+  let localFailed = 0;
   priorOrders.forEach((o) => {
     if (o.status === 'received' || o.courierStatus === 'delivered') {
-      deliveredCount += 1;
+      localDelivered += 1;
+      localConfirmed += 1;
+    } else if (o.status === 'confirmed' || o.status === 'sent') {
+      localConfirmed += 1;
     } else if (
       o.status === 'return' ||
       o.status === 'cancelled' ||
       o.courierStatus === 'cancelled'
     ) {
-      failedCount += 1;
+      localFailed += 1;
     }
   });
 
-  let successRate = 100;
-  if (
+  const historicalCount = priorOrders[0]?.customerPriorOrders || 0;
+  const hasExplicitCounts = Boolean(options?.explicitCountsOverride);
+  const hasExplicitRate =
     typeof options?.explicitRateOverride === 'number' &&
-    !Number.isNaN(options.explicitRateOverride)
-  ) {
-    successRate = Math.max(0, Math.min(100, Math.round(options.explicitRateOverride)));
+    !Number.isNaN(options.explicitRateOverride);
+
+  let priorOrdersCount = Math.max(priorOrders.length, historicalCount);
+  let deliveredCount = localDelivered;
+  let confirmedCount = localConfirmed;
+  let failedCount = localFailed;
+  let successRate = 100;
+
+  if (options?.explicitCountsOverride) {
+    priorOrdersCount = Math.max(0, options.explicitCountsOverride.total);
+    deliveredCount = Math.max(0, Math.min(priorOrdersCount, options.explicitCountsOverride.delivered));
+    failedCount =
+      typeof options.explicitCountsOverride.failed === 'number'
+        ? options.explicitCountsOverride.failed
+        : Math.max(0, priorOrdersCount - deliveredCount);
+    confirmedCount = deliveredCount;
+    successRate =
+      priorOrdersCount > 0 ? Math.round((deliveredCount / priorOrdersCount) * 100) : 100;
+  } else if (hasExplicitRate) {
+    successRate = Math.max(0, Math.min(100, Math.round(options!.explicitRateOverride!)));
+    if (priorOrdersCount === 0) {
+      priorOrdersCount = 10;
+    }
+    deliveredCount = Math.round((priorOrdersCount * successRate) / 100);
+    failedCount = Math.max(0, priorOrdersCount - deliveredCount);
+    confirmedCount = deliveredCount;
   } else if (priorOrders.length > 0) {
-    const completed = deliveredCount + failedCount;
-    if (completed > 0) {
-      const outcomeRate = Math.round((deliveredCount / completed) * 100);
-      // If there are failed orders and no deliveries yet, anchor safely using historical baseline if lower
+    const completed = localDelivered + localFailed;
+    if (completed > 0 && priorOrders.length >= historicalCount) {
+      successRate = Math.round((localDelivered / completed) * 100);
+    } else if (completed > 0) {
+      const outcomeRate = Math.round((localDelivered / completed) * 100);
       const latestStored = priorOrders[0].customerSuccessRate;
       successRate =
-        deliveredCount === 0 && latestStored > 0 && latestStored <= holdCutoff
+        localDelivered === 0 && latestStored > 0 && latestStored <= holdCutoff
           ? latestStored
-          : outcomeRate;
+          : latestStored || outcomeRate;
     } else {
-      successRate = priorOrders[0].customerSuccessRate ?? 92;
+      successRate = priorOrders[0].customerSuccessRate ?? 100;
+    }
+
+    // Reconcile historical seed prior count with local orders so ratio e.g. 10/8 stays accurate
+    if (historicalCount > priorOrders.length) {
+      priorOrdersCount = historicalCount;
+      deliveredCount = Math.min(
+        priorOrdersCount,
+        Math.max(localDelivered, Math.round((priorOrdersCount * successRate) / 100))
+      );
+      failedCount = Math.max(localFailed, priorOrdersCount - deliveredCount);
+      confirmedCount = Math.max(localConfirmed, deliveredCount);
     }
   }
 
-  const gradeInfo = classifyCustomerGrade(successRate, holdCutoff);
-  const shouldAutoHold = autoHoldEnabled && gradeInfo.grade === 'C';
-  const shouldSignal =
-    gradeInfo.grade === 'C' || (signalGradeB && gradeInfo.grade === 'B');
+  const isNewCustomer = !hasExplicitCounts && !hasExplicitRate && priorOrders.length === 0;
+  const courierRatioFraction = isNewCustomer
+    ? 'New'
+    : `${priorOrdersCount}/${deliveredCount}`;
 
-  const reasonBn =
-    gradeInfo.grade === 'C'
-      ? `Auto-Hold (Grade C · Risk/Fraud): ডেলিভারি রেশিও ${successRate}% (≤ ${holdCutoff}%)`
-      : gradeInfo.grade === 'B'
-      ? `Signal (Grade B): ডেলিভারি রেশিও ${successRate}% — কল করে কনফার্ম করুন`
-      : `Verified (Grade A): ভালো কাস্টমার (${successRate}%)`;
+  const gradeInfo = classifyCustomerGrade(successRate, holdCutoff);
+  const shouldAutoHold = autoHoldEnabled && !isNewCustomer && gradeInfo.grade === 'C';
+  const shouldSignal =
+    !isNewCustomer && (gradeInfo.grade === 'C' || (signalGradeB && gradeInfo.grade === 'B'));
+
+  const reasonBn = isNewCustomer
+    ? 'New Customer · নতুন কাস্টমার (পূর্বে কোনো অর্ডার নেই)'
+    : gradeInfo.grade === 'C'
+    ? `Auto-Hold (${courierRatioFraction} · ${successRate}%): ডেলিভারি কম / রিটার্ন ঝুঁকি`
+    : gradeInfo.grade === 'B'
+    ? `Signal (${courierRatioFraction} · ${successRate}%): কল করে কনফার্ম করুন`
+    : `Verified (${courierRatioFraction} · ${successRate}%): ভালো কাস্টমার`;
 
   return {
     phoneNormalized: normalized,
-    priorOrdersCount: priorOrders.length,
+    priorOrdersCount,
+    confirmedCount,
     deliveredCount,
     failedCount,
     successRate,
+    courierRatioFraction,
     gradeInfo,
-    isNewCustomer: priorOrders.length === 0,
+    isNewCustomer,
     shouldAutoHold,
     shouldSignal,
     reasonBn,
+  };
+}
+
+export interface OrderCourierRatioSummary {
+  isNew: boolean;
+  total: number;
+  delivered: number;
+  returnedOrCancelled: number;
+  fractionLabel: string;
+}
+
+export function formatOrderCourierRatio(
+  orders: PortalOrder[],
+  order: PortalOrder
+): OrderCourierRatioSummary {
+  const norm = normalizePhoneDigits(order.customerPhone);
+  const samePhone = norm
+    ? orders.filter((o) => normalizePhoneDigits(o.customerPhone) === norm)
+    : [order];
+
+  let localDelivered = 0;
+  let localFailed = 0;
+  samePhone.forEach((o) => {
+    if (o.status === 'received' || o.courierStatus === 'delivered') {
+      localDelivered += 1;
+    } else if (
+      o.status === 'return' ||
+      o.status === 'cancelled' ||
+      o.courierStatus === 'cancelled'
+    ) {
+      localFailed += 1;
+    }
+  });
+
+  const total = Math.max(samePhone.length, order.customerPriorOrders || 0);
+  const isNew =
+    samePhone.length <= 1 &&
+    (order.customerPriorOrders === 0 ||
+      (order.customerPriorOrders === 1 && localDelivered === 0 && localFailed === 0));
+
+  if (isNew) {
+    return {
+      isNew: true,
+      total: samePhone.length,
+      delivered: localDelivered,
+      returnedOrCancelled: localFailed,
+      fractionLabel: 'New',
+    };
+  }
+
+  let delivered = localDelivered;
+  let returnedOrCancelled = localFailed;
+  if (total > samePhone.length) {
+    delivered = Math.min(
+      total,
+      Math.max(localDelivered, Math.round((total * order.customerSuccessRate) / 100))
+    );
+    returnedOrCancelled = Math.max(localFailed, total - delivered);
+  }
+
+  return {
+    isNew: false,
+    total,
+    delivered,
+    returnedOrCancelled,
+    fractionLabel: `${total}/${delivered}`,
   };
 }
 

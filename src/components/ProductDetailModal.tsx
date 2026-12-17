@@ -14,6 +14,7 @@ interface ProductDetailModalProps {
   onClose: () => void;
   onToggleWishlist: (productId: string) => void;
   onAddToCart: (product: Product, variant: string, quantity: number) => void;
+  onBuyNow?: (product: Product, variant: string, quantity: number) => void;
   onPromoteProduct?: (product: Product) => void;
 }
 
@@ -25,9 +26,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onClose,
   onToggleWishlist,
   onAddToCart,
+  onBuyNow,
   onPromoteProduct,
 }) => {
   const [selectedVariant, setSelectedVariant] = useState('');
+  const [selectedYear, setSelectedYear] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -40,9 +43,22 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     );
   }, [product]);
 
+  const yearOptions = useMemo(() => {
+    if (!product?.years) return [];
+    return product.years
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [product]);
+
   useEffect(() => {
     if (product) {
       setSelectedVariant(product.variants[0] ?? '');
+      const opts = (product.years || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      setSelectedYear(opts.length > 1 ? opts[0] : '');
       setSelectedColor(product.colors?.[0] ?? '');
       setQuantity(1);
       setActiveMedia(0);
@@ -147,6 +163,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <span className="uppercase tracking-wider text-[#6B655E]">Provenance</span>
               <span className="text-right text-[#1C1917]">{product.origin}</span>
             </div>
+            <div className="flex justify-between gap-4">
+              <span className="uppercase tracking-wider text-[#6B655E]">Age / Years</span>
+              <span className="text-right text-[#1C1917] font-medium">
+                {product.years?.trim() || 'All Ages'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -198,6 +220,38 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Years / Age Display or Selection */}
+            <div className="mt-4">
+              <label className="block text-xs uppercase tracking-[0.14em] text-[#6B655E] mb-2">
+                Years / Age Group
+              </label>
+              {yearOptions.length > 1 ? (
+                <div className="flex flex-wrap gap-2">
+                  {yearOptions.map((yr) => {
+                    const active = selectedYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(yr)}
+                        className={`px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-[#0B4F46] text-white border-[#0B4F46]'
+                            : 'bg-[#FCF9F4] text-[#171513] border-[#DED4C5] hover:border-[#0B4F46]'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="inline-flex items-center px-3 py-1.5 text-xs font-semibold bg-[#F2EFE9] border border-[#DED4C5] text-[#1C1917]">
+                  {product.years?.trim() || 'All Ages (Adult)'}
+                </span>
+              )}
             </div>
 
             {/* Color Selection */}
@@ -268,26 +322,47 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </div>
 
           <div className="mt-8 pt-6 border-t border-[#E6E1D8] space-y-3">
-            <div className="flex gap-3">
+            <div className="flex flex-wrap sm:flex-nowrap gap-2.5">
               <button
                 type="button"
                 onClick={() => {
+                  const baseVariant = selectedYear
+                    ? `${selectedVariant} (${selectedYear})`
+                    : selectedVariant;
                   onAddToCart(
                     product,
-                    formatVariantWithColor(selectedVariant, selectedColor),
+                    formatVariantWithColor(baseVariant, selectedColor),
                     quantity
                   );
                   onClose();
                 }}
-                className="flex-1 py-3.5 px-6 bg-[#0B4F46] text-white text-sm font-medium tracking-wide hover:bg-[#083D36] transition-colors cursor-pointer min-h-[44px]"
+                className="flex-1 py-3 px-4 border-2 border-[#F97316] bg-white hover:bg-[#FFF7ED] text-[#EA580C] text-sm font-bold rounded-lg transition-colors cursor-pointer min-h-[44px]"
               >
-                Add to Shopping Bag
+                Add To Cart
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const baseVariant = selectedYear
+                    ? `${selectedVariant} (${selectedYear})`
+                    : selectedVariant;
+                  const formattedVar = formatVariantWithColor(baseVariant, selectedColor);
+                  if (onBuyNow) {
+                    onBuyNow(product, formattedVar, quantity);
+                  } else {
+                    onAddToCart(product, formattedVar, quantity);
+                  }
+                  onClose();
+                }}
+                className="flex-1 py-3 px-4 bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold rounded-lg transition-colors cursor-pointer min-h-[44px]"
+              >
+                Buy now
               </button>
               <button
                 type="button"
                 onClick={() => onToggleWishlist(product.id)}
                 aria-label={isWishlisted ? 'Remove from saved items' : 'Save to wishlist'}
-                className={`w-12 flex items-center justify-center border transition-colors cursor-pointer min-h-[44px] ${
+                className={`w-12 flex items-center justify-center rounded-lg border transition-colors cursor-pointer min-h-[44px] ${
                   isWishlisted
                     ? 'border-[#881337] text-[#881337] bg-[#FBF0F2]'
                     : 'border-[#DED4C5] text-[#57534E] hover:text-[#881337]'

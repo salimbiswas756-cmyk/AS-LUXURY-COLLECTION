@@ -1,6 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Heart, Megaphone, Search, Sparkles, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpRight,
+  Camera,
+  Eye,
+  Flame,
+  Gift,
+  Heart,
+  Megaphone,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  Video,
+  X,
+} from 'lucide-react';
 import { CartItem, Currency, OrderRecord, Product, ProductCategory } from './types';
+import { formatPrice } from './data/products';
 import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
 import { ProductCard } from './components/ProductCard';
@@ -59,6 +78,8 @@ import {
   SourceCampaignView,
   StockReportView,
 } from './components/portal/AnalyticsViews';
+import { SalesReportView } from './components/portal/SalesReportView';
+import { AdminPanelView } from './components/portal/AdminPanelView';
 import {
   CourierIntegrationsView,
   DeliveryChargeView,
@@ -96,6 +117,12 @@ function extractLandingSlugFromUrl(): string | null {
   return querySlug ? querySlug.toLowerCase() : null;
 }
 
+function isPublicCustomerQuery(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('view') === 'customer';
+}
+
 function getCategoryTabStyle(category: string, active: boolean): string {
   const key = category.toLowerCase();
   if (key === 'all') {
@@ -124,9 +151,11 @@ function getCategoryTabStyle(category: string, active: boolean): string {
 }
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
+type ShowFilterMode = 'all' | 'top_selling' | 'offers' | 'new_arrivals';
 
 interface StorefrontViewProps {
   onBackToPortal: () => void;
+  onOpenMediaManager?: () => void;
   onOpenLandingPage: (lp: LandingPage) => void;
   onOpenAdLaunch?: (target?: AdLaunchTarget, platform?: AdPlatformId) => void;
   currency: Currency;
@@ -139,6 +168,7 @@ interface StorefrontViewProps {
 
 const StorefrontView: React.FC<StorefrontViewProps> = ({
   onBackToPortal,
+  onOpenMediaManager,
   onOpenLandingPage,
   onOpenAdLaunch,
   currency,
@@ -148,7 +178,10 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
   onOpenCart,
   onOpenOrders,
 }) => {
-  const { state, logTrackingEvent, recordVisitorSession } = usePortalStore();
+  const { state, updateProduct, logTrackingEvent, recordVisitorSession } = usePortalStore();
+  const isDirectCustomerLink = useMemo(() => isPublicCustomerQuery(), []);
+  const [isCustomerView, setIsCustomerView] = useState<boolean>(true);
+  const showAdminControls = !isDirectCustomerLink && !isCustomerView;
 
   const [wishlist, setWishlist] = useState<string[]>(() => {
     try {
@@ -160,19 +193,64 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
   });
 
   const [activeCategory, setActiveCategory] = useState<ProductCategory>('All');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [showMode, setShowMode] = useState<ShowFilterMode>('all');
   const [newArrivalsOnly, setNewArrivalsOnly] = useState(false);
   const [flashSaleOnly, setFlashSaleOnly] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [flagBestSelling, setFlagBestSelling] = useState(false);
+  const [flagInStock, setFlagInStock] = useState(false);
+  const [flagHasVideo, setFlagHasVideo] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [maxPriceFilter, setMaxPriceFilter] = useState<number>(25000);
+  const [showBackToTop, setShowBackToTop] = useState(false);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [quickEditProductId, setQuickEditProductId] = useState<string | null>(null);
+  const [qeVariantLabel, setQeVariantLabel] = useState('Size');
+  const [qeVariantsStr, setQeVariantsStr] = useState('');
+  const [qeNewSize, setQeNewSize] = useState('');
+  const [qeYearsStr, setQeYearsStr] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyPageItem | null>(null);
   const [policyLang, setPolicyLang] = useState<'en' | 'bn'>('en');
   const [cookieConsent, setCookieConsent] = useState<'granted' | 'declined' | 'unset'>(() =>
     getCookieConsentState()
   );
+
+  const quickEditTarget = useMemo(
+    () =>
+      quickEditProductId
+        ? state.products.find((p) => p.id === quickEditProductId) || null
+        : null,
+    [state.products, quickEditProductId]
+  );
+
+  const handleOpenQuickEditProduct = (product: Product) => {
+    setQuickEditProductId(product.id);
+    setQeVariantLabel(product.variantLabel || 'Size');
+    setQeVariantsStr((product.variants || []).join(', '));
+    setQeNewSize('');
+    setQeYearsStr(product.years || '18-45 Years');
+  };
+
+  const handleSaveQuickEditProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickEditTarget) return;
+    const nextVariants = qeVariantsStr
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    updateProduct({
+      ...quickEditTarget,
+      variantLabel: qeVariantLabel.trim() || 'Size',
+      variants: nextVariants.length > 0 ? nextVariants : ['Standard'],
+      years: qeYearsStr.trim() || 'All Ages',
+    });
+    setToastMessage(`Updated Size & Years for ${quickEditTarget.name}`);
+    setQuickEditProductId(null);
+  };
 
   useEffect(() => {
     localStorage.setItem('as_luxury_wishlist', JSON.stringify(wishlist));
@@ -219,8 +297,33 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchQuery, state.trackingSettings, logTrackingEvent]);
 
+  const catalogMaxPriceBDT = useMemo(() => {
+    const highest = state.products.reduce((max, p) => Math.max(max, p.priceBDT), 5000);
+    return Math.ceil(highest / 500) * 500;
+  }, [state.products]);
+
+  useEffect(() => {
+    setMaxPriceFilter(catalogMaxPriceBDT);
+  }, [catalogMaxPriceBDT]);
+
+  useEffect(() => {
+    const onScroll = () => setShowBackToTop(window.scrollY > 420);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const totalBagCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const cartSubtotalBDT = useMemo(
+    () => cart.reduce((sum, item) => sum + item.priceBDT * item.quantity, 0),
+    [cart]
+  );
+
+  const cartSubtotalUSD = useMemo(
+    () => cart.reduce((sum, item) => sum + item.priceUSD * item.quantity, 0),
     [cart]
   );
 
@@ -237,14 +340,75 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
     return ['All', ...Array.from(new Set(ordered))];
   }, [state.categories, state.products]);
 
+  const featuredCategoryTiles = useMemo(() => {
+    const cats = storefrontCategories.filter((c) => c !== 'All');
+    const catTiles = cats.map((cat) => {
+      const sample = state.products.find((p) => p.category === cat);
+      return {
+        name: cat,
+        image: sample?.image,
+        categoryKey: cat,
+        isOffer: false,
+      };
+    });
+    const offerSample = state.products.find(
+      (p) => p.compareAtPriceBDT && p.compareAtPriceBDT > p.priceBDT
+    );
+    return [
+      {
+        name: 'All Products',
+        image: state.products[0]?.image,
+        categoryKey: 'All' as ProductCategory,
+        isOffer: false,
+      },
+      ...catTiles,
+      {
+        name: 'Offer Zone',
+        image: offerSample?.image || state.products[1]?.image,
+        categoryKey: 'All' as ProductCategory,
+        isOffer: true,
+      },
+    ];
+  }, [storefrontCategories, state.products]);
+
+  const topSellingProducts = useMemo(() => {
+    return [...state.products]
+      .sort((a, b) => (b.sold30d || 0) - (a.sold30d || 0))
+      .slice(0, 4);
+  }, [state.products]);
+
+  const exclusiveOfferProducts = useMemo(() => {
+    const discounted = state.products.filter(
+      (p) => p.compareAtPriceBDT && p.compareAtPriceBDT > p.priceBDT
+    );
+    return (discounted.length > 0 ? discounted : state.products).slice(0, 5);
+  }, [state.products]);
+
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const list = state.products.filter((product) => {
-      if (activeCategory !== 'All' && product.category !== activeCategory) return false;
-      if (newArrivalsOnly && !product.isNewArrival) return false;
-      if (flashSaleOnly && !(product.compareAtPriceBDT && product.compareAtPriceBDT > product.priceBDT)) {
+      if (selectedCategories.length > 0) {
+        if (!selectedCategories.includes(product.category)) return false;
+      } else if (activeCategory !== 'All' && product.category !== activeCategory) {
         return false;
       }
+
+      if (showMode === 'new_arrivals' || newArrivalsOnly) {
+        if (!product.isNewArrival) return false;
+      }
+      if (showMode === 'offers' || flashSaleOnly) {
+        if (!(product.compareAtPriceBDT && product.compareAtPriceBDT > product.priceBDT)) {
+          return false;
+        }
+      }
+      if (showMode === 'top_selling' || flagBestSelling) {
+        if ((product.sold30d || 0) < 1 && !product.isNewArrival) return false;
+      }
+
+      if (flagInStock && !product.inStock) return false;
+      if (flagHasVideo && !product.videoUrl?.trim()) return false;
+      if (product.priceBDT > maxPriceFilter) return false;
+
       if (savedOnly && !wishlist.includes(product.id)) return false;
       if (query) {
         const matches =
@@ -264,21 +428,42 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
       return [...list].sort((a, b) => b.priceBDT - a.priceBDT);
     }
     return list;
-  }, [state.products, activeCategory, newArrivalsOnly, flashSaleOnly, savedOnly, searchQuery, sortBy, wishlist]);
+  }, [
+    state.products,
+    activeCategory,
+    selectedCategories,
+    showMode,
+    newArrivalsOnly,
+    flashSaleOnly,
+    savedOnly,
+    flagBestSelling,
+    flagInStock,
+    flagHasVideo,
+    maxPriceFilter,
+    searchQuery,
+    sortBy,
+    wishlist,
+  ]);
 
-  const handleNavigateSection = (sectionId: string, filterNewOnly = false) => {
-    if (sectionId === 'collection') {
-      setNewArrivalsOnly(filterNewOnly);
-      setFlashSaleOnly(false);
-      if (filterNewOnly) {
-        setActiveCategory('All');
-        setSavedOnly(false);
-      }
-    }
+  const scrollToSection = (sectionId: string) => {
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
     }
+  };
+
+  const handleResetFilters = () => {
+    setActiveCategory('All');
+    setSelectedCategories([]);
+    setShowMode('all');
+    setNewArrivalsOnly(false);
+    setFlashSaleOnly(false);
+    setSavedOnly(false);
+    setFlagBestSelling(false);
+    setFlagInStock(false);
+    setFlagHasVideo(false);
+    setSearchQuery('');
+    setMaxPriceFilter(catalogMaxPriceBDT);
   };
 
   const handleSelectProduct = (product: Product) => {
@@ -324,224 +509,591 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
     handleAddToCart(product, formatVariantWithColor(defaultVariant, defaultColor), 1);
   };
 
+  const handleBuyNowQuick = (product: Product) => {
+    const defaultVariant = product.variants[0] ?? 'Standard';
+    const defaultColor = product.colors?.[0];
+    handleAddToCart(product, formatVariantWithColor(defaultVariant, defaultColor), 1);
+    onOpenCart();
+  };
+
+  const handleBuyNowFromModal = (product: Product, variant: string, quantity: number) => {
+    handleAddToCart(product, variant, quantity);
+    onOpenCart();
+  };
+
   const publishedLandings = useMemo(
     () => state.landingPages.filter((lp) => lp.status === 'published'),
     [state.landingPages]
   );
 
-  const handleFooterCategorySelect = (category: ProductCategory) => {
+  const handleCategorySelect = (category: ProductCategory) => {
     setActiveCategory(category);
+    setSelectedCategories(category === 'All' ? [] : [category]);
+    setShowMode('all');
     setNewArrivalsOnly(false);
     setFlashSaleOnly(false);
     setSavedOnly(false);
-    const el = document.getElementById('collection');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
+    scrollToSection('collection');
   };
 
-  const handleFooterFlashSale = () => {
+  const handleOfferZoneSelect = () => {
     setActiveCategory('All');
+    setSelectedCategories([]);
+    setShowMode('offers');
     setNewArrivalsOnly(false);
     setSavedOnly(false);
     setFlashSaleOnly(true);
-    const el = document.getElementById('collection');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
+    scrollToSection('collection');
+  };
+
+  const handleNewArrivalsSelect = () => {
+    setActiveCategory('All');
+    setSelectedCategories([]);
+    setShowMode('new_arrivals');
+    setFlashSaleOnly(false);
+    setSavedOnly(false);
+    setNewArrivalsOnly(true);
+    scrollToSection('collection');
   };
 
   const widgets = state.shopSettings.socialWidgets;
   const whatsappClean = (widgets?.floatingWhatsappNumber || '').replace(/[^\d]/g, '');
 
+  const activeHeading = flashSaleOnly || showMode === 'offers'
+    ? 'Offer Zone'
+    : savedOnly
+    ? 'Saved Wishlist'
+    : newArrivalsOnly || showMode === 'new_arrivals'
+    ? 'New Arrivals'
+    : selectedCategories.length === 1
+    ? selectedCategories[0]
+    : activeCategory !== 'All'
+    ? activeCategory
+    : 'All Products';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#FCF9F4] text-[#171513]">
+    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-slate-900">
+      {/* Slim Admin vs Customer Preview Switcher (hidden on public ?view=customer links) */}
+      {!isDirectCustomerLink && (
+        <div className="bg-slate-900 text-white px-4 py-2 border-b border-slate-800">
+          <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  isCustomerView
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-orange-500/20 text-orange-300 border border-orange-500/30'
+                }`}
+              >
+                {isCustomerView ? (
+                  <>
+                    <Eye className="w-3 h-3" /> Customer View
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3 h-3" /> Admin Edit View
+                  </>
+                )}
+              </span>
+              <span className="text-slate-300 hidden sm:inline">
+                {isCustomerView
+                  ? 'কাস্টমার ঠিক এমন দেখবেন (Edit ও Dashboard বাটন লুকানো আছে)'
+                  : 'অ্যাডমিন মোড: প্রতিটি প্রোডাক্ট কার্ডে Edit Size/Years, Upload ও Dashboard দেখা যাচ্ছে'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setIsCustomerView(true)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                    isCustomerView
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Customer View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomerView(false)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                    !isCustomerView
+                      ? 'bg-[#EA580C] text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Admin View (Edit)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={onBackToPortal}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold cursor-pointer"
+              >
+                <ArrowLeft className="w-3 h-3" /> Admin Panel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <Navbar
         cartCount={totalBagCount}
+        wishlistCount={wishlist.length}
+        currency={currency}
+        onChangeCurrency={onChangeCurrency}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onSearchSubmit={() => scrollToSection('collection')}
+        categories={storefrontCategories}
+        activeCategory={activeCategory}
+        offerZoneActive={flashSaleOnly || showMode === 'offers'}
+        newArrivalsActive={newArrivalsOnly || showMode === 'new_arrivals'}
+        savedActive={savedOnly}
+        onSelectHome={() => {
+          handleResetFilters();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSelectCategory={handleCategorySelect}
+        onSelectOfferZone={handleOfferZoneSelect}
+        onSelectNewArrivals={handleNewArrivalsSelect}
+        onToggleSaved={() => {
+          setSavedOnly((prev) => !prev);
+          scrollToSection('collection');
+        }}
+        onNavigateSection={scrollToSection}
         onOpenCart={handleOpenCartDrawer}
         onOpenOrders={onOpenOrders}
-        onNavigateSection={handleNavigateSection}
-        onOpenPortal={onBackToPortal}
-        onOpenAdLaunch={onOpenAdLaunch ? () => onOpenAdLaunch({ type: 'website' }) : undefined}
+        onOpenPortal={showAdminControls ? onBackToPortal : undefined}
+        onOpenMediaManager={showAdminControls ? onOpenMediaManager : undefined}
+        onOpenAdLaunch={
+          showAdminControls && onOpenAdLaunch
+            ? () => onOpenAdLaunch({ type: 'website' })
+            : undefined
+        }
         announcementText={state.websiteSettings.announcementText}
         socialLinks={state.shopSettings.socialLinksList}
       />
 
       <main className="flex-1">
         <Hero
-          onExplore={() => handleNavigateSection('collection', false)}
-          onReadCraft={() => handleNavigateSection('atelier')}
-          onSelectCategory={handleFooterCategorySelect}
+          onExplore={() => scrollToSection('collection')}
+          onSelectOfferZone={handleOfferZoneSelect}
+          onSelectCategory={handleCategorySelect}
           heroTitle={state.websiteSettings.heroTitle}
           heroSubtitle={state.websiteSettings.heroSubtitle}
           heroMediaType={state.websiteSettings.heroMediaType}
           heroImage={state.websiteSettings.heroImage}
           heroVideoUrl={state.websiteSettings.heroVideoUrl}
-          productCount={state.products.length}
+          secondaryBannerMediaType={state.websiteSettings.secondaryBannerMediaType}
+          secondaryBannerImage={state.websiteSettings.secondaryBannerImage}
+          secondaryBannerVideoUrl={state.websiteSettings.secondaryBannerVideoUrl}
+          secondaryBannerTitle={state.websiteSettings.secondaryBannerTitle}
+          secondaryBannerCta={state.websiteSettings.secondaryBannerCta}
+          featuredCategories={featuredCategoryTiles}
         />
 
-        <section id="collection" className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14 lg:py-20">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E5DDD0]">
-            <div>
-              <p className="text-xs uppercase tracking-[0.22em] text-[#0B4F46] font-semibold mb-2">
-                Curated Atelier Catalog
-              </p>
-              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#171513]">
-                {flashSaleOnly
-                  ? 'Flash Sale'
-                  : newArrivalsOnly
-                    ? 'New Arrivals'
-                    : 'Signature Collection'}
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 sm:flex-none sm:w-60">
-                <Search
-                  className="w-4 h-4 text-[#0B4F46] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search pieces or fabrics..."
-                  aria-label="Search collection"
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#DED4C5] focus:outline-none focus:border-[#0B4F46] min-h-[40px]"
-                />
-              </div>
-
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                aria-label="Sort products"
-                className="px-3 py-2 text-xs sm:text-sm bg-white border border-[#DED4C5] text-[#171513] focus:outline-none focus:border-[#0B4F46] min-h-[40px] cursor-pointer"
-              >
-                <option value="featured">Sort: Featured</option>
-                <option value="price-asc">Price: Low to High</option>
-                <option value="price-desc">Price: High to Low</option>
-              </select>
-
-              <div className="inline-flex border border-[#DED4C5] bg-white min-h-[40px]">
-                <button
-                  type="button"
-                  onClick={() => onChangeCurrency('BDT')}
-                  className={`px-3 text-xs font-semibold cursor-pointer transition-colors ${
-                    currency === 'BDT'
-                      ? 'bg-[#0B4F46] text-white'
-                      : 'bg-white text-[#57534E] hover:text-[#0B4F46]'
-                  }`}
-                >
-                  BDT ৳
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeCurrency('USD')}
-                  className={`px-3 text-xs font-semibold cursor-pointer transition-colors ${
-                    currency === 'USD'
-                      ? 'bg-[#0B4F46] text-white'
-                      : 'bg-white text-[#57534E] hover:text-[#0B4F46]'
-                  }`}
-                >
-                  USD $
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="py-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {storefrontCategories.map((category) => {
-                const active =
-                  activeCategory === category &&
-                  !newArrivalsOnly &&
-                  !flashSaleOnly &&
-                  !savedOnly;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => {
-                      setActiveCategory(category);
-                      setNewArrivalsOnly(false);
-                      setFlashSaleOnly(false);
-                      setSavedOnly(false);
-                    }}
-                    className={`px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer min-h-[38px] ${getCategoryTabStyle(
-                      category,
-                      active
-                    )}`}
-                  >
-                    {category}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setNewArrivalsOnly((prev) => !prev)}
-                className={`px-3.5 py-2 text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] transition-colors ${
-                  newArrivalsOnly
-                    ? 'border-[#B45309] bg-[#B45309] text-white'
-                    : 'border-[#EED9AC] bg-[#FDF6E7] text-[#92400E] hover:border-[#B45309]'
-                }`}
-              >
-                New Arrivals
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSavedOnly((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] transition-colors ${
-                  savedOnly
-                    ? 'border-[#881337] bg-[#881337] text-white'
-                    : 'border-[#EDC9D1] bg-[#FBF0F2] text-[#881337] hover:border-[#881337]'
-                }`}
-              >
-                <Heart
-                  className={`w-3.5 h-3.5 ${
-                    savedOnly ? 'fill-white text-white' : 'text-[#881337]'
-                  }`}
-                />
-                <span className="tabular-nums">Saved ({wishlist.length})</span>
-              </button>
-            </div>
-          </div>
-
-          {filteredProducts.length === 0 ? (
-            <div className="py-16 text-center border border-[#E5DDD0] bg-gradient-to-br from-[#F3EEE6]/60 to-[#EDF6F3]/60">
-              <p className="font-serif text-2xl text-[#171513]">No matching pieces found</p>
-              <p className="text-sm text-[#5C554C] mt-2">
-                Adjust your search or category filter to view all curated items.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveCategory('All');
-                  setNewArrivalsOnly(false);
-                  setFlashSaleOnly(false);
-                  setSavedOnly(false);
-                  setSearchQuery('');
-                }}
-                className="mt-5 px-5 py-2.5 bg-[#0B4F46] hover:bg-[#083D36] text-white text-xs font-semibold uppercase tracking-wider cursor-pointer transition-colors"
-              >
-                Reset Filters
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-              {filteredProducts.map((product) => (
+        {/* Top Selling Products (Horizontal GhorerBazar Cards) */}
+        {topSellingProducts.length > 0 && (
+          <section className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-10 pb-8">
+            <h2 className="text-center text-xl sm:text-2xl font-extrabold text-slate-900 mb-6">
+              Top Selling Products
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+              {topSellingProducts.map((product) => (
                 <ProductCard
-                  key={product.id}
+                  key={`top-${product.id}`}
                   product={product}
                   currency={currency}
+                  layout="horizontal"
                   isWishlisted={wishlist.includes(product.id)}
                   onToggleWishlist={handleToggleWishlist}
                   onSelectProduct={handleSelectProduct}
                   onQuickAdd={handleQuickAdd}
+                  onBuyNow={handleBuyNowQuick}
+                  onEditProduct={showAdminControls ? handleOpenQuickEditProduct : undefined}
                 />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Exclusive Offer Deals Warm Band (GhorerBazar Combo / Offer Band) */}
+        {exclusiveOfferProducts.length > 0 && (
+          <section className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6">
+            <div className="bg-[#FDF6EE] border border-[#F5E6D3] rounded-2xl p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#F97316] text-white flex items-center justify-center shadow-2xs">
+                    <Gift className="w-4 h-4" />
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                    Exclusive Offer Deals
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOfferZoneSelect}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-2xs cursor-pointer transition-colors"
+                >
+                  <span>View All Offers</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {exclusiveOfferProducts.slice(0, 4).map((product) => (
+                  <ProductCard
+                    key={`offer-${product.id}`}
+                    product={product}
+                    currency={currency}
+                    layout="compact"
+                    isWishlisted={wishlist.includes(product.id)}
+                    onToggleWishlist={handleToggleWishlist}
+                    onSelectProduct={handleSelectProduct}
+                    onQuickAdd={handleQuickAdd}
+                    onBuyNow={handleBuyNowQuick}
+                    onEditProduct={showAdminControls ? handleOpenQuickEditProduct : undefined}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Filterable Catalog & Offer Zone Section (Left Filter Sidebar + 3/4 Col Grid) */}
+        <section id="collection" className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10">
+          {/* Header & Breadcrumb Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-slate-200">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                {activeHeading}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                Showing {filteredProducts.length} of {state.products.length} curated items
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="hover:text-[#F97316] cursor-pointer"
+              >
+                Home
+              </button>
+              <span>›</span>
+              <span className="font-semibold text-slate-800">{activeHeading}</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Filter Sidebar (GhorerBazar Style) */}
+            <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-32">
+              {/* SHOW Box */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 border-b border-[#F97316] pb-1.5 w-fit">
+                  SHOW
+                </p>
+                <div className="space-y-2 text-xs font-medium text-slate-700">
+                  {[
+                    { id: 'all' as ShowFilterMode, label: 'All Products' },
+                    { id: 'top_selling' as ShowFilterMode, label: 'Top Selling' },
+                    { id: 'offers' as ShowFilterMode, label: 'Offer Zone (Discount)' },
+                    { id: 'new_arrivals' as ShowFilterMode, label: 'New Arrivals' },
+                  ].map((opt) => (
+                    <label
+                      key={opt.id}
+                      className="flex items-center gap-2.5 cursor-pointer hover:text-[#EA580C]"
+                    >
+                      <input
+                        type="radio"
+                        name="showFilter"
+                        checked={showMode === opt.id && !flashSaleOnly && !newArrivalsOnly}
+                        onChange={() => {
+                          setShowMode(opt.id);
+                          setFlashSaleOnly(opt.id === 'offers');
+                          setNewArrivalsOnly(opt.id === 'new_arrivals');
+                        }}
+                        className="accent-[#F97316] w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* PRICE RANGE Box */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 border-b border-[#F97316] pb-1.5 w-fit">
+                  PRICE RANGE
+                </p>
+                <div className="flex items-center justify-between text-xs font-bold text-slate-700 tabular-nums">
+                  <span>৳0</span>
+                  <span className="text-[#F97316]">৳{maxPriceFilter.toLocaleString('en-US')}</span>
+                </div>
+                <input
+                  type="range"
+                  min={500}
+                  max={catalogMaxPriceBDT}
+                  step={100}
+                  value={maxPriceFilter}
+                  onChange={(e) => setMaxPriceFilter(Number(e.target.value))}
+                  aria-label="Filter by maximum price"
+                  className="w-full accent-[#F97316] cursor-pointer"
+                />
+              </div>
+
+              {/* CATEGORIES Box */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 border-b border-[#F97316] pb-1.5 w-fit">
+                  CATEGORIES
+                </p>
+                <div className="space-y-2 text-xs font-medium text-slate-700">
+                  {storefrontCategories
+                    .filter((c) => c !== 'All')
+                    .map((cat) => {
+                      const checked = selectedCategories.includes(cat);
+                      return (
+                        <label
+                          key={cat}
+                          className="flex items-center gap-2.5 cursor-pointer hover:text-[#EA580C]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setActiveCategory('All');
+                              setSelectedCategories((prev) =>
+                                prev.includes(cat) ? prev.filter((x) => x !== cat) : [...prev, cat]
+                              );
+                            }}
+                            className="accent-[#F97316] w-3.5 h-3.5 rounded cursor-pointer"
+                          />
+                          <span>{cat}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              {/* PRODUCT FLAG Box */}
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800 border-b border-[#F97316] pb-1.5 w-fit">
+                  PRODUCT FLAG
+                </p>
+                <div className="space-y-2 text-xs font-medium text-slate-700">
+                  <label className="flex items-center gap-2.5 cursor-pointer hover:text-[#EA580C]">
+                    <input
+                      type="checkbox"
+                      checked={flagBestSelling}
+                      onChange={(e) => setFlagBestSelling(e.target.checked)}
+                      className="accent-[#F97316] w-3.5 h-3.5 cursor-pointer"
+                    />
+                    <span className="inline-flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5 text-[#EF4444]" /> Best Selling
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2.5 cursor-pointer hover:text-[#EA580C]">
+                    <input
+                      type="checkbox"
+                      checked={flagInStock}
+                      onChange={(e) => setFlagInStock(e.target.checked)}
+                      className="accent-[#F97316] w-3.5 h-3.5 cursor-pointer"
+                    />
+                    <span>In Stock Only</span>
+                  </label>
+                  <label className="flex items-center gap-2.5 cursor-pointer hover:text-[#EA580C]">
+                    <input
+                      type="checkbox"
+                      checked={flagHasVideo}
+                      onChange={(e) => setFlagHasVideo(e.target.checked)}
+                      className="accent-[#F97316] w-3.5 h-3.5 cursor-pointer"
+                    />
+                    <span className="inline-flex items-center gap-1">
+                      <Video className="w-3.5 h-3.5 text-[#F97316]" /> With Product Video
+                    </span>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="w-full py-2 rounded-lg border border-slate-200 hover:border-[#F97316] text-xs font-bold text-slate-600 hover:text-[#EA580C] cursor-pointer transition-colors"
+                >
+                  Clear All Filters
+                </button>
+              </div>
+            </aside>
+
+            {/* Right Catalog Area */}
+            <div className="lg:col-span-9 space-y-4">
+              {/* Top Sort & Search Bar */}
+              <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500">Sort By :</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    aria-label="Sort products"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#F97316] cursor-pointer"
+                  >
+                    <option value="featured">Default Sorting</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="price-desc">Price: High to Low</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative w-44 sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter items..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#F97316]"
+                    />
+                  </div>
+
+                  <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs">
+                    <button
+                      type="button"
+                      onClick={() => onChangeCurrency('BDT')}
+                      className={`px-2.5 py-1.5 font-bold cursor-pointer ${
+                        currency === 'BDT' ? 'bg-[#F97316] text-white' : 'bg-white text-slate-600'
+                      }`}
+                    >
+                      ৳ BDT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeCurrency('USD')}
+                      className={`px-2.5 py-1.5 font-bold cursor-pointer ${
+                        currency === 'USD' ? 'bg-[#F97316] text-white' : 'bg-white text-slate-600'
+                      }`}
+                    >
+                      $ USD
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {filteredProducts.length === 0 ? (
+                <div className="bg-white rounded-xl border border-slate-200 py-14 px-6 text-center">
+                  <Tag className="w-8 h-8 text-[#F97316] mx-auto mb-2" />
+                  <p className="text-lg font-bold text-slate-900">No matching products found</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Try clearing your search or adjusting the price &amp; category filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="mt-4 px-5 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {filteredProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      currency={currency}
+                      layout="compact"
+                      isWishlisted={wishlist.includes(product.id)}
+                      onToggleWishlist={handleToggleWishlist}
+                      onSelectProduct={handleSelectProduct}
+                      onQuickAdd={handleQuickAdd}
+                      onBuyNow={handleBuyNowQuick}
+                      onEditProduct={showAdminControls ? handleOpenQuickEditProduct : undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Photo & Video Lookbook Showcase (Always accessible + direct Upload CTA) */}
+        <section
+          id="lookbook-media"
+          className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 border-t border-slate-200"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+            <div>
+              <p className="text-xs uppercase tracking-widest text-[#F97316] font-bold">
+                Photo &amp; Video Showcase
+              </p>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
+                ছবি ও ভিডিও গ্যালারি (Lookbook Gallery)
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              {showAdminControls && onOpenMediaManager && (
+                <button
+                  type="button"
+                  onClick={onOpenMediaManager}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-2xs cursor-pointer transition-colors"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>+ ছবি / ভিডিও আপলোড করুন</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(state.websiteSettings.mediaGallery || []).length === 0 ? (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+              <Video className="w-8 h-8 text-[#F97316] mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-800">
+                আপনার ওয়েবসাইটের ছবি ও ভিডিও এখানে প্রদর্শন হবে
+              </p>
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                প্রোডাক্ট রিভিউ ভিডিও, আনবক্সিং রিল বা নতুন কালেকশনের ছবি সরাসরি ড্যাশবোর্ড থেকে আপলোড করুন।
+              </p>
+              {showAdminControls && onOpenMediaManager && (
+                <button
+                  type="button"
+                  onClick={onOpenMediaManager}
+                  className="mt-4 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-[#F97316] text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>Upload Photos &amp; Videos Now</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {(state.websiteSettings.mediaGallery || []).map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col shadow-2xs hover:shadow-md transition-shadow"
+                >
+                  <div className="aspect-[16/10] bg-black overflow-hidden relative">
+                    {item.type === 'video' ? (
+                      <SmartVideoPlayer url={item.url} title={item.title} />
+                    ) : (
+                      <img
+                        src={item.url}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-center"
+                      />
+                    )}
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold uppercase">
+                      {item.type === 'video' ? 'Video' : 'Photo'}
+                    </span>
+                  </div>
+                  <div className="p-3.5">
+                    <p className="text-sm font-bold text-slate-900">{item.title}</p>
+                    {item.caption && (
+                      <p className="text-xs text-slate-500 mt-0.5">{item.caption}</p>
+                    )}
+                  </div>
+                </div>
               ))}
             </div>
           )}
@@ -551,21 +1103,17 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
         {publishedLandings.length > 0 && (
           <section
             id="campaigns"
-            className="bg-[#0B0B0C] text-white border-y border-orange-500/25 py-14 lg:py-16"
+            className="bg-[#0B0B0C] text-white border-y border-orange-500/25 py-12 lg:py-14"
           >
-            <div className="max-w-[1280px] mx-auto px-4 sm:px-8 space-y-8">
+            <div className="max-w-[1320px] mx-auto px-4 sm:px-6 space-y-6">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <div>
-                  <p className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.22em] text-orange-400 font-semibold mb-2">
+                  <p className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.22em] text-orange-400 font-semibold mb-1.5">
                     <Sparkles className="w-3.5 h-3.5" /> Exclusive Category Campaigns
                   </p>
-                  <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white">
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
                     Premium Look, Perfect Fit
                   </h2>
-                  <p className="text-sm text-stone-400 mt-1.5 max-w-xl">
-                    Explore dedicated landing pages for Blazer, Panjabi, Suit, Premium Fashion &amp;
-                    Accessories — instant Bag checkout &amp; wholesale tiers enabled.
-                  </p>
                 </div>
                 <span className="text-xs font-mono text-orange-400 tabular-nums">
                   {publishedLandings.length} Active Campaigns
@@ -591,7 +1139,7 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
                       }}
                       className="group text-left rounded-2xl overflow-hidden bg-[#141416] border border-white/10 hover:border-[#F97316] transition-all flex flex-col cursor-pointer"
                     >
-                      <div className="relative h-48 bg-black overflow-hidden">
+                      <div className="relative h-44 bg-black overflow-hidden">
                         {heroSrc && (
                           <img
                             src={heroSrc}
@@ -612,15 +1160,15 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
                         )}
                       </div>
 
-                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                         <div>
                           <p className="font-mono text-[11px] text-orange-400 mb-1">
                             /lp/{lp.slug}
                           </p>
-                          <h3 className="font-serif text-lg font-semibold text-white leading-snug line-clamp-2">
+                          <h3 className="text-base font-bold text-white leading-snug line-clamp-2">
                             {lp.headline}
                           </h3>
-                          <p className="text-xs text-stone-400 mt-1.5 line-clamp-2">
+                          <p className="text-xs text-stone-400 mt-1 line-clamp-2">
                             {lp.subheadline}
                           </p>
                         </div>
@@ -632,7 +1180,7 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
                               : 'View Offer'}
                           </span>
                           <div className="flex items-center gap-2">
-                            {onOpenAdLaunch && (
+                            {showAdminControls && onOpenAdLaunch && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -659,56 +1207,6 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
           </section>
         )}
 
-        {/* Website Lookbook Photos & Video Showcase */}
-        {(state.websiteSettings.mediaGallery || []).length > 0 && (
-          <section
-            id="lookbook-media"
-            className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14 lg:py-16 border-t border-[#E5DDD0]"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-              <div>
-                <p className="text-xs uppercase tracking-[0.22em] text-[#0B4F46] font-semibold mb-2">
-                  Atelier Lookbook &amp; Films
-                </p>
-                <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#171513]">
-                  Maison Photo &amp; Video Gallery
-                </h2>
-              </div>
-              <span className="text-xs font-medium text-[#5C554C] tabular-nums">
-                {(state.websiteSettings.mediaGallery || []).length} Featured Highlights
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {(state.websiteSettings.mediaGallery || []).map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white border border-[#E5DDD0] overflow-hidden flex flex-col shadow-xs"
-                >
-                  <div className="aspect-[16/10] bg-black overflow-hidden relative">
-                    {item.type === 'video' ? (
-                      <SmartVideoPlayer url={item.url} title={item.title} />
-                    ) : (
-                      <img
-                        src={item.url}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover object-center"
-                      />
-                    )}
-                  </div>
-                  <div className="p-4">
-                    <p className="font-serif text-lg font-semibold text-[#171513]">{item.title}</p>
-                    {item.caption && (
-                      <p className="text-xs text-[#5C554C] mt-1">{item.caption}</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         <AtelierStory
           mediaType={state.websiteSettings.atelierMediaType}
           imageUrl={state.websiteSettings.atelierImage}
@@ -719,15 +1217,15 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
       <Footer
         currency={currency}
         onChangeCurrency={onChangeCurrency}
-        onSelectCategory={handleFooterCategorySelect}
+        onSelectCategory={handleCategorySelect}
         onSelectAllProducts={() => {
-          setSearchQuery('');
-          handleFooterCategorySelect('All');
+          handleResetFilters();
+          scrollToSection('collection');
         }}
-        onSelectNewArrivals={() => handleNavigateSection('collection', true)}
-        onSelectFlashSale={handleFooterFlashSale}
+        onSelectNewArrivals={handleNewArrivalsSelect}
+        onSelectFlashSale={handleOfferZoneSelect}
         onOpenOrders={onOpenOrders}
-        onOpenPortal={onBackToPortal}
+        onOpenPortal={showAdminControls ? onBackToPortal : undefined}
         socialLinks={state.shopSettings.socialLinksList}
         policyPages={state.shopSettings.policyPages}
         publishedLandings={publishedLandings}
@@ -740,6 +1238,34 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
           setActivePolicy(pol);
         }}
       />
+
+      {/* Right-Edge Sticky Mini-Cart Floating Tab (GhorerBazar Style) */}
+      <button
+        type="button"
+        onClick={handleOpenCartDrawer}
+        aria-label="Open shopping cart"
+        className="fixed right-0 top-1/2 -translate-y-1/2 z-30 bg-[#F97316] hover:bg-[#EA580C] text-white rounded-l-xl shadow-lg border border-r-0 border-orange-400 overflow-hidden cursor-pointer transition-transform hover:-translate-x-0.5"
+      >
+        <div className="px-3 py-2 flex flex-col items-center gap-0.5">
+          <ShoppingBag className="w-4 h-4" />
+          <span className="text-[11px] font-bold tabular-nums">{totalBagCount} Items</span>
+        </div>
+        <div className="bg-white text-[#EA580C] px-2.5 py-1 text-[11px] font-extrabold tabular-nums">
+          {formatPrice(cartSubtotalBDT, cartSubtotalUSD, currency)}
+        </div>
+      </button>
+
+      {/* Bottom-Right Back to Top Button */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Back to top"
+          className="fixed bottom-5 right-5 z-30 w-10 h-10 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white shadow-lg flex items-center justify-center cursor-pointer transition-transform hover:scale-105"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      )}
 
       {/* Floating WhatsApp & Messenger Concierge */}
       {(widgets?.floatingWhatsappEnabled || widgets?.floatingMessengerEnabled) && (
@@ -914,8 +1440,9 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
         onClose={() => setSelectedProduct(null)}
         onToggleWishlist={handleToggleWishlist}
         onAddToCart={handleAddToCart}
+        onBuyNow={handleBuyNowFromModal}
         onPromoteProduct={
-          onOpenAdLaunch
+          showAdminControls && onOpenAdLaunch
             ? (prod) => {
                 setSelectedProduct(null);
                 onOpenAdLaunch({ type: 'product', productId: prod.id });
@@ -923,6 +1450,208 @@ const StorefrontView: React.FC<StorefrontViewProps> = ({
             : undefined
         }
       />
+
+      {/* Quick Edit Product Size & Years Modal */}
+      {quickEditTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setQuickEditProductId(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveQuickEditProduct}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-5 shadow-2xl space-y-4 text-xs text-slate-900"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#EA580C]">
+                  Edit Size &amp; Years
+                </p>
+                <h3 className="text-sm font-extrabold text-slate-900 mt-0.5">
+                  {quickEditTarget.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickEditProductId(null)}
+                aria-label="Close edit dialog"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Sizes Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-bold text-slate-800">Sizes (সাইজ সমূহ)</label>
+                <select
+                  value={qeVariantLabel}
+                  onChange={(e) => setQeVariantLabel(e.target.value)}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold"
+                >
+                  <option value="Size">Label: Size</option>
+                  <option value="Kids Size">Label: Kids Size</option>
+                  <option value="Edition">Label: Edition</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                {[
+                  { label: 'S, M, L, XL', val: 'S, M, L, XL' },
+                  { label: '38 (S) – 44 (XL)', val: '38 (S), 40 (M), 42 (L), 44 (XL)' },
+                  { label: '2-3Y – 10-12Y', val: '2-3Y, 4-5Y, 6-7Y, 8-10Y, 10-12Y' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setQeVariantsStr(preset.val)}
+                    className="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:border-[#F97316] font-semibold cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {qeVariantsStr
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((sz) => (
+                    <span
+                      key={sz}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#EA580C] text-white text-[11px] font-semibold"
+                    >
+                      <span>{sz}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQeVariantsStr(
+                            qeVariantsStr
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter((v) => v && v !== sz)
+                              .join(', ')
+                          )
+                        }
+                        className="hover:text-rose-200 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={qeNewSize}
+                  onChange={(e) => setQeNewSize(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const clean = qeNewSize.trim();
+                      if (!clean) return;
+                      const list = qeVariantsStr
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (!list.includes(clean)) {
+                        setQeVariantsStr([...list, clean].join(', '));
+                      }
+                      setQeNewSize('');
+                    }
+                  }}
+                  placeholder="Add size (e.g. XXL or 46)..."
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = qeNewSize.trim();
+                    if (!clean) return;
+                    const list = qeVariantsStr
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (!list.includes(clean)) {
+                      setQeVariantsStr([...list, clean].join(', '));
+                    }
+                    setQeNewSize('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                >
+                  + Add
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={qeVariantsStr}
+                onChange={(e) => setQeVariantsStr(e.target.value)}
+                placeholder="Comma separated sizes: 38 (S), 40 (M), 42 (L)"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-[11px] text-slate-600"
+              />
+            </div>
+
+            {/* Years Editor */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <label className="block font-bold text-slate-800">
+                Years / Age Group (কত বছর / বয়সের জন্য)
+              </label>
+              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                {[
+                  '18-45 Years',
+                  'All Ages',
+                  '2-3Y, 4-5Y, 6-7Y, 8-10Y',
+                  '5-12 Years',
+                  '12-18 Years',
+                  '2026 Edition',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setQeYearsStr(preset)}
+                    className={`px-2 py-1 rounded-md border font-semibold cursor-pointer ${
+                      qeYearsStr === preset
+                        ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                        : 'bg-slate-50 border-slate-200 hover:border-[#F97316]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={qeYearsStr}
+                onChange={(e) => setQeYearsStr(e.target.value)}
+                placeholder="e.g. 18-45 Years or 2-3Y, 4-5Y, 6-7Y"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setQuickEditProductId(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-bold cursor-pointer"
+              >
+                Save Size &amp; Years
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
@@ -941,7 +1670,7 @@ const PortalShell: React.FC = () => {
   );
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    initialLanding ? 'landing-live' : 'portal'
+    initialLanding ? 'landing-live' : isPublicCustomerQuery() ? 'storefront' : 'portal'
   );
   const [activePage, setActivePage] = useState<PortalPageId>('dashboard');
   const [activeLanding, setActiveLanding] = useState<LandingPage | null>(() => initialLanding);
@@ -1222,6 +1951,7 @@ const PortalShell: React.FC = () => {
       <OrdersModal
         isOpen={isOrdersOpen}
         orders={storefrontOrders}
+        portalOrders={state.orders}
         onClose={() => setIsOrdersOpen(false)}
       />
 
@@ -1239,6 +1969,7 @@ const PortalShell: React.FC = () => {
       <>
         <StorefrontView
           onBackToPortal={() => navigateToPortal()}
+          onOpenMediaManager={() => navigateToPortal('website-customization')}
           onOpenLandingPage={navigateToLanding}
           onOpenAdLaunch={openAdLaunch}
           currency={currency}
@@ -1293,6 +2024,46 @@ const PortalShell: React.FC = () => {
             onFilterOrders={handleFilterOrdersFromDashboard}
           />
         );
+      case 'admin-panel':
+        return (
+          <AdminPanelView
+            initialTab="admin"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
+      case 'admin-permissions':
+        return (
+          <AdminPanelView
+            initialTab="permissions"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
+      case 'admin-staff':
+        return (
+          <AdminPanelView
+            initialTab="staff"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
+      case 'admin-excel':
+        return (
+          <AdminPanelView
+            initialTab="excel"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
+      case 'admin-system':
+        return (
+          <AdminPanelView
+            initialTab="system"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
       case 'inbox':
         return <InboxView onNavigate={handleNavigate} />;
       case 'create-order':
@@ -1318,6 +2089,8 @@ const PortalShell: React.FC = () => {
         return <ProductsListView />;
       case 'analytics-overview':
         return <OverviewAnalyticsView />;
+      case 'sales-report':
+        return <SalesReportView />;
       case 'sales-trend':
         return <SalesTrendView />;
       case 'area-map':

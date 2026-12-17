@@ -46,9 +46,27 @@ import {
   X,
   CheckCircle2,
   Menu,
+  ShieldCheck,
+  Lock,
+  KeyRound,
+  Database,
+  Download,
+  Send,
 } from 'lucide-react';
-import { PortalPageId } from '../../portal/types';
+import { Moderator, PortalPageId } from '../../portal/types';
 import { usePortalStore } from '../../portal/usePortalStore';
+import { downloadAdminAllDocumentsExcel } from '../../utils/adminExcelExport';
+import {
+  DAILY_SCHEDULE_EVENT,
+  DailyExcelSchedule,
+  dismissGmailReminderForToday,
+  getLocalTodayDateStr,
+  isAutoDownloadDue,
+  isGmailReminderDue,
+  loadDailyExcelSchedule,
+  recordDailyExcelRun,
+} from '../../utils/dailyExcelSchedule';
+import { GmailExcelConfirmModal } from './GmailExcelModal';
 
 interface PortalLayoutProps {
   activePage: PortalPageId;
@@ -72,6 +90,7 @@ interface NavGroup {
   pageId?: PortalPageId;
   children?: NavChild[];
   section?: 'main' | 'config';
+  permissionKey?: keyof Moderator['permissions'];
 }
 
 const NAV_ITEMS: NavGroup[] = [
@@ -88,12 +107,14 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <Mail className="w-[18px] h-[18px]" />,
     pageId: 'inbox',
     section: 'main',
+    permissionKey: 'inbox',
   },
   {
     id: 'manage-order',
     label: 'Manage Order',
     icon: <ShoppingCart className="w-[18px] h-[18px]" />,
     section: 'main',
+    permissionKey: 'orders',
     children: [
       { id: 'create-order', label: 'Create Order', icon: <PlusCircle className="w-4 h-4" /> },
       { id: 'orders', label: 'Orders', icon: <ClipboardList className="w-4 h-4" /> },
@@ -109,14 +130,17 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <ShoppingBag className="w-[18px] h-[18px]" />,
     pageId: 'products',
     section: 'main',
+    permissionKey: 'products',
   },
   {
     id: 'analytics',
     label: 'Analytics & Report',
     icon: <BarChart3 className="w-[18px] h-[18px]" />,
     section: 'main',
+    permissionKey: 'analytics',
     children: [
       { id: 'analytics-overview', label: 'Overview', icon: <LayoutGrid className="w-4 h-4" /> },
+      { id: 'sales-report', label: 'Sales Report', icon: <FileText className="w-4 h-4" /> },
       { id: 'sales-trend', label: 'Sales Trend', icon: <TrendingUp className="w-4 h-4" /> },
       { id: 'area-map', label: 'Area Map', icon: <MapPin className="w-4 h-4" /> },
       { id: 'moderator-report', label: 'Moderator Report', icon: <Users className="w-4 h-4" /> },
@@ -133,6 +157,7 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <Users className="w-[18px] h-[18px]" />,
     pageId: 'customers',
     section: 'main',
+    permissionKey: 'customers',
   },
   {
     id: 'billing',
@@ -140,6 +165,7 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <CreditCard className="w-[18px] h-[18px]" />,
     pageId: 'billing',
     section: 'config',
+    permissionKey: 'shop',
   },
   {
     id: 'sms-credits',
@@ -147,12 +173,14 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <MessageSquareText className="w-[18px] h-[18px]" />,
     pageId: 'sms-credits',
     section: 'config',
+    permissionKey: 'shop',
   },
   {
     id: 'manage-shop',
     label: 'Manage Shop',
     icon: <Store className="w-[18px] h-[18px]" />,
     section: 'config',
+    permissionKey: 'shop',
     children: [
       { id: 'shop-settings', label: 'Shop Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
       { id: 'delivery-charge', label: 'Delivery Charge', icon: <Wallet className="w-4 h-4" /> },
@@ -165,6 +193,7 @@ const NAV_ITEMS: NavGroup[] = [
     label: 'Manage Website',
     icon: <Globe className="w-[18px] h-[18px]" />,
     section: 'config',
+    permissionKey: 'website',
     children: [
       { id: 'website-customization', label: 'Website Customization', icon: <Palette className="w-4 h-4" /> },
       { id: 'landing-page', label: 'Landing Page', icon: <LayoutTemplate className="w-4 h-4" /> },
@@ -180,6 +209,7 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <UserCog className="w-[18px] h-[18px]" />,
     pageId: 'moderators',
     section: 'config',
+    permissionKey: 'shop',
   },
   {
     id: 'help-support',
@@ -187,6 +217,19 @@ const NAV_ITEMS: NavGroup[] = [
     icon: <LifeBuoy className="w-[18px] h-[18px]" />,
     pageId: 'help-support',
     section: 'config',
+  },
+  {
+    id: 'admin-panel',
+    label: 'Admin Panel',
+    icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+    section: 'config',
+    children: [
+      { id: 'admin-panel', label: 'Admin Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
+      { id: 'admin-permissions', label: 'Permissions', icon: <KeyRound className="w-4 h-4" /> },
+      { id: 'admin-staff', label: 'Staff Settings', icon: <UserCog className="w-4 h-4" /> },
+      { id: 'admin-excel', label: 'Daily Excel & Gmail', icon: <FileSpreadsheet className="w-4 h-4" /> },
+      { id: 'admin-system', label: 'Couriers & Backup', icon: <Database className="w-4 h-4" /> },
+    ],
   },
 ];
 
@@ -220,21 +263,80 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   onToggleDarkMode,
   children,
 }) => {
-  const { state, toast, clearToast } = usePortalStore();
+  const { state, toast, clearToast, setActiveOperator, showToast } = usePortalStore();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    'admin-panel': true,
     'manage-order': true,
     'manage-products': false,
-    analytics: false,
+    analytics: true,
     'manage-shop': false,
     'manage-website': false,
   });
   const [showNotifications, setShowNotifications] = useState(false);
   const [showWalkthrough, setShowWalkthrough] = useState(false);
+  const [excelSchedule, setExcelSchedule] = useState<DailyExcelSchedule>(() =>
+    loadDailyExcelSchedule()
+  );
+  const [showGmailConfirmModal, setShowGmailConfirmModal] = useState(false);
+  const autoDownloadLockRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const handleSync = () => setExcelSchedule(loadDailyExcelSchedule());
+    window.addEventListener(DAILY_SCHEDULE_EVENT, handleSync);
+    return () => window.removeEventListener(DAILY_SCHEDULE_EVENT, handleSync);
+  }, []);
+
+  React.useEffect(() => {
+    const checkDailyAutomation = () => {
+      const latest = loadDailyExcelSchedule();
+      setExcelSchedule(latest);
+
+      if (isAutoDownloadDue(latest)) {
+        const todayKey = getLocalTodayDateStr();
+        if (autoDownloadLockRef.current === todayKey) return;
+        autoDownloadLockRef.current = todayKey;
+
+        const summary = downloadAdminAllDocumentsExcel(state);
+        const updated = recordDailyExcelRun({
+          action: 'auto-download',
+          filename: summary.filename,
+          ordersCount: summary.ordersCount,
+          totalRevenueBDT: summary.totalRevenueBDT,
+        });
+        setExcelSchedule(updated);
+        showToast(`Daily AS LUXURY Excel downloaded automatically (${summary.filename})`);
+      }
+    };
+
+    checkDailyAutomation();
+    const timer = window.setInterval(checkDailyAutomation, 60000);
+    return () => window.clearInterval(timer);
+  }, [state, showToast]);
+
+  const gmailReminderDue = isGmailReminderDue(excelSchedule);
+
+  const activeOperator =
+    state.moderators.find((m) => m.id === state.activeOperatorId) || state.moderators[0];
+  const leadAdmin =
+    state.moderators.find((m) => m.role === 'Lead Moderator') || state.moderators[0];
+
+  const hasGroupAccess = (permKey?: keyof Moderator['permissions']): boolean => {
+    if (!permKey || !activeOperator) return true;
+    if (activeOperator.role === 'Lead Moderator') return true;
+    return Boolean(activeOperator.permissions[permKey]);
+  };
+
+  const activeNavGroup = NAV_ITEMS.find(
+    (item) =>
+      item.pageId === activePage || item.children?.some((child) => child.id === activePage)
+  );
+  const isCurrentPageAuthorized = hasGroupAccess(activeNavGroup?.permissionKey);
 
   const unreadInboxCount = state.inbox.filter((m) => m.unread).length;
   const placedOrdersCount = state.orders.filter((o) => o.status === 'placed').length;
+  const heldOrdersCount = state.orders.filter((o) => o.status === 'hold').length;
   const totalNotifications = unreadInboxCount + (placedOrdersCount > 0 ? 1 : 0);
   const breadcrumb = getBreadcrumb(activePage, 'AS LUXURY');
 
@@ -258,12 +360,19 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       const isDirectActive = item.pageId === activePage;
       const isGroupActive = Boolean(item.children?.some((c) => c.id === activePage));
       const isOpen = openGroups[item.id] || isGroupActive;
+      const allowed = hasGroupAccess(item.permissionKey);
 
       return (
         <div key={item.id} className="mb-1">
           <button
             type="button"
             onClick={() => {
+              if (!allowed) {
+                showToast(
+                  `Access restricted for ${activeOperator?.name || 'Staff'} (${activeOperator?.role}). Enable permission in Admin Panel.`
+                );
+                return;
+              }
               if (item.pageId) {
                 handleSelectPage(item.pageId);
               } else if (hasChildren) {
@@ -272,7 +381,9 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
               }
             }}
             className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer ${
-              isDirectActive || isGroupActive
+              !allowed
+                ? 'text-stone-500/70 opacity-60 hover:bg-white/[0.03]'
+                : isDirectActive || isGroupActive
                 ? 'bg-gradient-to-r from-[#EA580C] to-[#F97316] text-white shadow-sm shadow-orange-600/30'
                 : 'text-stone-300 hover:bg-white/[0.07] hover:text-white'
             }`}
@@ -285,15 +396,23 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                   {unreadInboxCount}
                 </span>
               )}
+              {!sidebarCollapsed && item.id === 'admin-panel' && heldOrdersCount > 0 && (
+                <span className="ml-auto px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/30">
+                  {heldOrdersCount}
+                </span>
+              )}
             </div>
-            {!sidebarCollapsed && hasChildren && (
+            {!sidebarCollapsed && !allowed && (
+              <Lock className="w-3.5 h-3.5 shrink-0 text-stone-500" />
+            )}
+            {!sidebarCollapsed && allowed && hasChildren && (
               <ChevronDown
                 className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
               />
             )}
           </button>
 
-          {!sidebarCollapsed && hasChildren && isOpen && (
+          {!sidebarCollapsed && allowed && hasChildren && isOpen && (
             <div className="mt-1 ml-2 pl-2 border-l border-white/10 space-y-0.5">
               {item.children!.map((child) => {
                 const active = activePage === child.id;
@@ -367,8 +486,9 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
         {renderNavSection('config')}
       </nav>
 
-      {/* Sidebar Bottom Quick Website Switch */}
+      {/* Sidebar Bottom: Quick Website Switch */}
       <div className="p-3 border-t border-white/10 shrink-0">
+
         <button
           type="button"
           onClick={() => {
@@ -573,9 +693,98 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           </div>
         </header>
 
+        {/* Daily Gmail Excel Reminder Banner (requires explicit confirmation before sending) */}
+        {gmailReminderDue && (
+          <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-indigo-50 dark:from-orange-950/40 dark:via-slate-900 dark:to-indigo-950/40 border-b border-orange-200 dark:border-orange-900/50 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 no-print">
+            <div className="flex items-center gap-2.5 text-xs">
+              <div className="w-7 h-7 rounded-lg bg-orange-600 text-white flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  Daily AS LUXURY All-Documents Excel Report Ready ({excelSchedule.dailyTime})
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Target Gmail: <strong>{excelSchedule.recipientEmail}</strong> · 7 formatted .xlsx sheets ready for delivery.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const summary = downloadAdminAllDocumentsExcel(state);
+                  const updated = recordDailyExcelRun({
+                    action: 'manual-download',
+                    filename: summary.filename,
+                    ordersCount: summary.ordersCount,
+                    totalRevenueBDT: summary.totalRevenueBDT,
+                  });
+                  setExcelSchedule(updated);
+                  showToast(`Downloaded ${summary.filename}`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Download .xlsx
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGmailConfirmModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> Review & Send to Gmail
+              </button>
+              <button
+                type="button"
+                onClick={() => setExcelSchedule(dismissGmailReminderForToday())}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+              >
+                Dismiss Today
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main Viewport */}
         <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
-          {children}
+          {isCurrentPageAuthorized ? (
+            children
+          ) : (
+            <div className="max-w-lg mx-auto mt-12 bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/60 p-6 text-center space-y-4 shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Access Restricted ({activeOperator?.role})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <strong>{activeOperator?.name}</strong>-এর এই সেকশনে প্রবেশের অনুমতি নেই। Admin Panel থেকে পারমিশন চালু করুন অথবা Lead Admin সেশনে ফিরে যান।
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {leadAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveOperator(leadAdmin.id);
+                      showToast(`Switched back to Admin (${leadAdmin.name}).`);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700 cursor-pointer"
+                  >
+                    Switch to Lead Admin ({leadAdmin.name})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleSelectPage('dashboard')}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  Back to Dashboard
+                </button>
+              </div>
+            </div>
+          )}
         </main>
       </div>
 
@@ -648,6 +857,14 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           </div>
         </div>
       )}
+      {/* Daily Gmail Delivery Confirmation Modal */}
+      <GmailExcelConfirmModal
+        open={showGmailConfirmModal}
+        onClose={() => setShowGmailConfirmModal(false)}
+        state={state}
+        recipientEmail={excelSchedule.recipientEmail}
+        onShowToast={showToast}
+      />
     </div>
   );
 };

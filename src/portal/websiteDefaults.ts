@@ -976,19 +976,20 @@ export function normalizePortalState(
     : fallback.products;
 
   const resolvedProducts = rawProducts.map((p) => {
+    const withYears = p.years !== undefined ? p : { ...p, years: '18-45 Years' };
     if (
-      p.id === 'panjabi-set' &&
-      (!p.image || p.image === '/src/assets/images/hero_luxury_campaign_1797063883209.jpg')
+      withYears.id === 'panjabi-set' &&
+      (!withYears.image || withYears.image === '/src/assets/images/hero_luxury_campaign_1797063883209.jpg')
     ) {
-      return { ...p, image: '/src/assets/images/product_panjabi_set_1797242972843.jpg' };
+      return { ...withYears, image: '/src/assets/images/product_panjabi_set_1797242972843.jpg' };
     }
     if (
-      p.id === 'prince-coat' &&
-      (!p.image || p.image === '/src/assets/images/product_silk_blazer_1797063882280.jpg')
+      withYears.id === 'prince-coat' &&
+      (!withYears.image || withYears.image === '/src/assets/images/product_silk_blazer_1797063882280.jpg')
     ) {
-      return { ...p, image: '/src/assets/images/product_prince_coat_1797242971202.jpg' };
+      return { ...withYears, image: '/src/assets/images/product_prince_coat_1797242971202.jpg' };
     }
-    return p;
+    return withYears;
   });
 
   const removedLegacyCategoryNames = new Set([
@@ -1057,9 +1058,28 @@ export function normalizePortalState(
     websiteSettings: {
       ...fallback.websiteSettings,
       ...(raw.websiteSettings || {}),
+      announcementText:
+        !raw.websiteSettings?.announcementText ||
+        raw.websiteSettings.announcementText.startsWith('Complimentary insured delivery over')
+          ? fallback.websiteSettings.announcementText
+          : raw.websiteSettings.announcementText,
       heroMediaType: raw.websiteSettings?.heroMediaType || fallback.websiteSettings.heroMediaType || 'image',
       heroImage: raw.websiteSettings?.heroImage || fallback.websiteSettings.heroImage,
       heroVideoUrl: raw.websiteSettings?.heroVideoUrl || fallback.websiteSettings.heroVideoUrl || '',
+      secondaryBannerMediaType:
+        raw.websiteSettings?.secondaryBannerMediaType ||
+        fallback.websiteSettings.secondaryBannerMediaType ||
+        'image',
+      secondaryBannerImage:
+        raw.websiteSettings?.secondaryBannerImage || fallback.websiteSettings.secondaryBannerImage,
+      secondaryBannerVideoUrl:
+        raw.websiteSettings?.secondaryBannerVideoUrl ||
+        fallback.websiteSettings.secondaryBannerVideoUrl ||
+        '',
+      secondaryBannerTitle:
+        raw.websiteSettings?.secondaryBannerTitle || fallback.websiteSettings.secondaryBannerTitle,
+      secondaryBannerCta:
+        raw.websiteSettings?.secondaryBannerCta || fallback.websiteSettings.secondaryBannerCta,
       atelierMediaType:
         raw.websiteSettings?.atelierMediaType || fallback.websiteSettings.atelierMediaType || 'image',
       atelierImage: raw.websiteSettings?.atelierImage || fallback.websiteSettings.atelierImage,

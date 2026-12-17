@@ -1,167 +1,248 @@
-import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight, Percent, Sparkles, Tag } from 'lucide-react';
 import { HERO_CAMPAIGN_IMAGE } from '../data/products';
 import { ProductCategory } from '../types';
 import { SmartVideoPlayer } from './SmartVideoPlayer';
 
+interface FeaturedCategoryTile {
+  name: string;
+  image?: string;
+  categoryKey: ProductCategory;
+  isOffer?: boolean;
+}
+
 interface HeroProps {
   onExplore: () => void;
-  onReadCraft: () => void;
-  onSelectCategory?: (category: ProductCategory) => void;
+  onSelectOfferZone: () => void;
+  onSelectCategory: (category: ProductCategory) => void;
   heroTitle?: string;
   heroSubtitle?: string;
   heroMediaType?: 'image' | 'video';
   heroImage?: string;
   heroVideoUrl?: string;
-  productCount?: number;
+  secondaryBannerMediaType?: 'image' | 'video';
+  secondaryBannerImage?: string;
+  secondaryBannerVideoUrl?: string;
+  secondaryBannerTitle?: string;
+  secondaryBannerCta?: string;
+  featuredCategories?: FeaturedCategoryTile[];
 }
+
+const DEFAULT_SECONDARY_IMG = '/src/assets/images/hero_luxury_campaign_1797063883209.jpg';
 
 export const Hero: React.FC<HeroProps> = ({
   onExplore,
-  onReadCraft,
+  onSelectOfferZone,
   onSelectCategory,
   heroTitle,
   heroSubtitle,
   heroMediaType,
   heroImage,
   heroVideoUrl,
-  productCount,
+  secondaryBannerMediaType,
+  secondaryBannerImage,
+  secondaryBannerVideoUrl,
+  secondaryBannerTitle,
+  secondaryBannerCta,
+  featuredCategories = [],
 }) => {
-  const showVideo = heroMediaType === 'video' && Boolean(heroVideoUrl?.trim());
-  const resolvedImage = heroImage?.trim() || HERO_CAMPAIGN_IMAGE;
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  const showHeroVideo = heroMediaType === 'video' && Boolean(heroVideoUrl?.trim());
+  const primaryHeroImage = heroImage?.trim() || HERO_CAMPAIGN_IMAGE;
+
+  const slides: {
+    id: string;
+    mediaType: 'image' | 'video';
+    imageUrl: string;
+    videoUrl?: string;
+    title: string;
+    subtitle: string;
+    ctaLabel: string;
+    onCta: () => void;
+  }[] = [
+    {
+      id: 'main-slide',
+      mediaType: showHeroVideo ? 'video' : 'image',
+      imageUrl: primaryHeroImage,
+      videoUrl: heroVideoUrl,
+      title: heroTitle || 'AS Luxury Collection — Royal Tailoring & Festive Drop',
+      subtitle:
+        heroSubtitle ||
+        'Premium Blazers, Cotton-Silk Panjabi Sets & Prince Coats. Cash on Delivery Nationwide.',
+      ctaLabel: 'Shop Collection',
+      onCta: onExplore,
+    },
+    {
+      id: 'offer-slide',
+      mediaType: 'image',
+      imageUrl: DEFAULT_SECONDARY_IMG,
+      title: 'Signature Blazers, Panjabi & Prince Coat Offer Zone',
+      subtitle: 'Save up to ৳1,000 on seasonal formal & festive tailoring with free parcel inspection.',
+      ctaLabel: 'Browse Offer Zone',
+      onCta: onSelectOfferZone,
+    },
+  ];
+
+  const activeSlide = slides[slideIdx % slides.length];
+  const showSecondaryVideo =
+    secondaryBannerMediaType === 'video' && Boolean(secondaryBannerVideoUrl?.trim());
+  const resolvedSecondaryImg = secondaryBannerImage?.trim() || DEFAULT_SECONDARY_IMG;
 
   return (
-    <section
-      id="top"
-      className="border-b border-[#E5DDD0] bg-gradient-to-br from-[#FCF9F4] via-[#F0F7F4] to-[#FDF2F4]"
-    >
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-10 pb-12 lg:pt-14 lg:pb-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-          {/* Editorial Left Column */}
-          <div className="lg:col-span-5 flex flex-col justify-between py-2">
-            <div>
-              <p className="text-xs uppercase tracking-[0.22em] text-[#0B4F46] font-semibold mb-4">
-                Dhaka Flagship Atelier · Festive &amp; Formal Capsule
-              </p>
-              <h1
-                className="font-serif text-[#171513] font-semibold leading-[1.06] tracking-[-0.015em] mb-6"
-                style={{
-                  fontSize: 'clamp(2.5rem, 4.2vw, 3.85rem)',
-                  textWrap: 'balance',
+    <section id="top" className="bg-[#FAF8F5] pt-5 pb-8 border-b border-slate-200/70">
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 space-y-8">
+        {/* Dual Promo Banner Grid (GhorerBazar Style) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left ~2/3 Primary Banner Slider */}
+          <div className="lg:col-span-8 relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 min-h-[240px] sm:min-h-[340px] lg:min-h-[370px] shadow-xs group">
+            {activeSlide.mediaType === 'video' && activeSlide.videoUrl ? (
+              <SmartVideoPlayer
+                url={activeSlide.videoUrl}
+                title={activeSlide.title}
+                poster={activeSlide.imageUrl}
+                className="w-full h-full min-h-[240px] sm:min-h-[340px] lg:min-h-[370px]"
+              />
+            ) : (
+              <>
+                <img
+                  src={activeSlide.imageUrl}
+                  alt={activeSlide.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full min-h-[240px] sm:min-h-[340px] lg:min-h-[370px] object-cover object-center"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent pointer-events-none" />
+                <div className="absolute inset-y-0 left-0 flex flex-col justify-end sm:justify-center p-5 sm:p-8 max-w-lg text-white">
+                  <span className="inline-flex items-center gap-1.5 w-fit px-2.5 py-1 rounded-md bg-[#F97316] text-white text-[11px] font-bold uppercase tracking-wider mb-3">
+                    <Sparkles className="w-3 h-3" /> AS Luxury Atelier
+                  </span>
+                  <h1 className="text-xl sm:text-3xl font-extrabold leading-tight drop-shadow-xs">
+                    {activeSlide.title}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-zinc-200 mt-2 line-clamp-2">
+                    {activeSlide.subtitle}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={activeSlide.onCta}
+                    className="mt-4 w-fit inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <span>{activeSlide.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Left / Right Slider Arrows */}
+            <button
+              type="button"
+              onClick={() => setSlideIdx((i) => (i - 1 + slides.length) % slides.length)}
+              aria-label="Previous banner"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg bg-white/95 hover:bg-white text-[#F97316] flex items-center justify-center shadow-md cursor-pointer transition-transform hover:scale-105"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSlideIdx((i) => (i + 1) % slides.length)}
+              aria-label="Next banner"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg bg-white/95 hover:bg-white text-[#F97316] flex items-center justify-center shadow-md cursor-pointer transition-transform hover:scale-105"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Right ~1/3 Secondary Promo / Offer Card */}
+          <div className="lg:col-span-4 relative rounded-2xl overflow-hidden border border-slate-200 bg-[#0B4F46] min-h-[220px] sm:min-h-[300px] lg:min-h-[370px] shadow-xs">
+            {showSecondaryVideo ? (
+              <SmartVideoPlayer
+                url={secondaryBannerVideoUrl}
+                title={secondaryBannerTitle || 'Exclusive Offer Video'}
+                poster={resolvedSecondaryImg}
+                className="w-full h-full min-h-[220px] sm:min-h-[300px] lg:min-h-[370px]"
+              />
+            ) : (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={onSelectOfferZone}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectOfferZone();
+                  }
                 }}
+                className="relative w-full h-full min-h-[220px] sm:min-h-[300px] lg:min-h-[370px] cursor-pointer group"
               >
-                {heroTitle || 'Royal Tailoring. Crafted in Vibrant Heritage.'}
-              </h1>
-              <p className="text-[15px] sm:text-base leading-relaxed text-[#4A453E] max-w-[44ch] mb-8">
-                {heroSubtitle ||
-                  'AS LUXURY COLLECTION brings together structured Blazers, embroidered cotton-silk Panjabi Sets, and regal Prince Coats tailored in Dhaka.'}
-              </p>
+                <img
+                  src={resolvedSecondaryImg}
+                  alt={secondaryBannerTitle || 'Offer Zone'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#062C26]/95 via-[#062C26]/45 to-black/25" />
+                <div className="absolute inset-0 p-5 sm:p-6 flex flex-col justify-between text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                      <Percent className="w-3 h-3" /> Offer Zone
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-black/50 text-[11px] font-semibold">
+                      48h Express COD
+                    </span>
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={onExplore}
-                  className="inline-flex items-center gap-3 px-7 py-3.5 bg-[#0B4F46] text-white text-sm font-medium tracking-wide hover:bg-[#083D36] transition-colors cursor-pointer min-h-[44px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C68B2C]"
-                >
-                  <span>Explore Collection</span>
-                  <ArrowRight className="w-4 h-4 text-[#F3D179]" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onReadCraft}
-                  className="px-5 py-3.5 text-sm font-medium text-[#7A1833] border border-[#7A1833]/35 bg-white/75 hover:bg-[#7A1833] hover:text-white transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
-                >
-                  Atelier Craftsmanship
-                </button>
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold leading-snug">
+                      {secondaryBannerTitle || 'সিজনের সেরা লাক্সারি কালেকশন ও ডিসকাউন্ট'}
+                    </h2>
+                    <p className="text-xs text-emerald-100 mt-1">
+                      সরাসরি ডিসকাউন্ট ও কুরিয়ার ভেরিফায়েড ডেলিভারি
+                    </p>
+                    <span className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold shadow-sm">
+                      <span>{secondaryBannerCta || 'অর্ডার করুন এখনই'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            <div className="mt-10 pt-6 border-t border-[#DED4C5] flex items-center justify-between text-xs text-[#5C554C]">
-              <span>Dhaka Flagship &amp; Nationwide Dispatch</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums font-medium text-[#0B4F46]">
-                {productCount ?? 3} Signature Pieces
-              </span>
-            </div>
-          </div>
-
-          {/* Campaign Media Right Column */}
-          <div className="lg:col-span-7">
-            <div className="h-full p-2 bg-gradient-to-br from-[#D4AF37]/30 via-[#0B4F46]/15 to-[#881337]/25 border border-[#C68B2C]/45">
-              <div className="relative h-full min-h-[280px] sm:min-h-[380px] lg:min-h-[460px] bg-[#EFE9DF] overflow-hidden">
-                {showVideo ? (
-                  <SmartVideoPlayer
-                    url={heroVideoUrl}
-                    title="AS LUXURY COLLECTION campaign film"
-                    poster={resolvedImage}
-                    className="absolute inset-0 w-full h-full"
-                  />
-                ) : (
-                  <>
-                    <img
-                      src={resolvedImage}
-                      alt="AS LUXURY COLLECTION showcase featuring tailored navy blazer, emerald cotton-silk Panjabi, and burgundy velvet Prince Coat"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full lg:h-full object-cover object-center"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-4 left-5 right-5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FAF8F5]">
-                      <span className="tracking-wide font-medium">Maison Lookbook · Dhaka Edition</span>
-                      <span className="text-[#F3D179]">Blazers · Panjabi Sets · Prince Coats</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Full-Width 4-Column Colorful Jewel-Tone Strip Below Hero Split */}
-        <div className="mt-10 pt-8 border-t border-[#DED4C5] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <button
-            type="button"
-            onClick={() => (onSelectCategory ? onSelectCategory('Blazer') : onExplore())}
-            className="text-left p-4 bg-[#EEF3FB] border border-[#C7D7F2] border-t-2 border-t-[#1E3A8A] hover:shadow-sm transition-all cursor-pointer"
-          >
-            <p className="text-sm font-semibold text-[#1E3A8A]">Tailored Blazers</p>
-            <p className="text-xs text-[#475569] mt-1 leading-relaxed">
-              Structured lapels, breathable suiting &amp; crisp evening cuts.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (onSelectCategory ? onSelectCategory('Panjabi Set') : onExplore())}
-            className="text-left p-4 bg-[#EDF6F3] border border-[#BFE0D4] border-t-2 border-t-[#0B4F46] hover:shadow-sm transition-all cursor-pointer"
-          >
-            <p className="text-sm font-semibold text-[#0B4F46]">Cotton-Silk Panjabi Sets</p>
-            <p className="text-xs text-[#3F5751] mt-1 leading-relaxed">
-              Intricate collar embroidery paired with tailored matching pajama.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (onSelectCategory ? onSelectCategory('Prince Coat') : onExplore())}
-            className="text-left p-4 bg-[#FBF0F2] border border-[#EDC9D1] border-t-2 border-t-[#881337] hover:shadow-sm transition-all cursor-pointer"
-          >
-            <p className="text-sm font-semibold text-[#881337]">Royal Prince Coats</p>
-            <p className="text-xs text-[#5E3A43] mt-1 leading-relaxed">
-              Regal bandhgala collars with brass crest buttons for receptions.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={onExplore}
-            className="text-left p-4 bg-[#FDF6E7] border border-[#EED9AC] border-t-2 border-t-[#B45309] hover:shadow-sm transition-all cursor-pointer"
-          >
-            <p className="text-sm font-semibold text-[#92400E]">48h Express COD</p>
-            <p className="text-xs text-[#6B4E2E] mt-1 leading-relaxed">
-              Nationwide Cash on Delivery &amp; 14-day complimentary size exchange.
-            </p>
-          </button>
-        </div>
+        {/* Centered Featured Categories Strip (GhorerBazar Style) */}
+        {featuredCategories.length > 0 && (
+          <div className="pt-2">
+            <h2 className="text-center text-lg sm:text-xl font-bold text-slate-800 mb-5">
+              Featured Categories
+            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5">
+              {featuredCategories.map((cat) => (
+                <button
+                  key={cat.name}
+                  type="button"
+                  onClick={() => (cat.isOffer ? onSelectOfferZone() : onSelectCategory(cat.categoryKey))}
+                  className="group w-[132px] sm:w-[152px] bg-white rounded-2xl border border-slate-200/90 hover:border-[#F97316] p-3 flex flex-col items-center text-center shadow-2xs hover:shadow-md transition-all cursor-pointer"
+                >
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-50 flex items-center justify-center mb-2.5">
+                    {cat.image ? (
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <Tag className="w-7 h-7 text-[#F97316]" />
+                    )}
+                  </div>
+                  <span className="text-xs sm:text-[13px] font-semibold text-slate-800 group-hover:text-[#EA580C] line-clamp-1">
+                    {cat.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

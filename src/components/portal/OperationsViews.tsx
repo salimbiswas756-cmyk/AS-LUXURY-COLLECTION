@@ -30,6 +30,7 @@ import {
   downloadInvoicesExcel,
 } from '../../utils/invoiceExport';
 import { classifyCustomerGrade } from '../../utils/customerRisk';
+import { ModeratorAvatar } from './ModeratorAvatar';
 
 // ==================== 1. INBOX VIEW ====================
 export const InboxView: React.FC<{ onNavigate: (p: PortalPageId) => void }> = ({ onNavigate }) => {
@@ -722,19 +723,7 @@ export const ModeratorsView: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-4 hover:border-indigo-300 cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-[220px]">
-                  <div className="relative">
-                    <div
-                      className="w-10 h-10 rounded-full text-white text-xs font-bold flex items-center justify-center"
-                      style={{ backgroundColor: mod.avatarColor }}
-                    >
-                      {mod.initials}
-                    </div>
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-slate-900 ${
-                        mod.online ? 'bg-emerald-500' : 'bg-slate-300'
-                      }`}
-                    />
-                  </div>
+                  <ModeratorAvatar moderator={mod} size="lg" showOnlineDot />
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="text-xs font-bold">{mod.name}</p>

@@ -30,6 +30,7 @@ import {
   downloadInvoicesExcel,
 } from '../../utils/invoiceExport';
 import { classifyCustomerGrade } from '../../utils/customerRisk';
+import { getNextAsInvoiceNumber } from '../../utils/invoiceNumbering';
 import { ModeratorAvatar } from './ModeratorAvatar';
 
 // ==================== 1. INBOX VIEW ====================
@@ -1229,27 +1230,83 @@ export const ShopSettingsView: React.FC = () => {
   );
 };
 
-const RECENT_INVOICES: BillingInvoiceRecord[] = [
-  {
-    id: 'INV-2026-11',
-    date: 'Nov 01, 2026',
-    period: 'Nov 01 – Nov 30, 2026',
-    amountBDT: 1490,
-    status: 'Paid',
-    paymentMethod: 'bKash Merchant',
-  },
-  {
-    id: 'INV-2026-10',
-    date: 'Oct 01, 2026',
-    period: 'Oct 01 – Oct 31, 2026',
-    amountBDT: 1490,
-    status: 'Paid',
-    paymentMethod: 'bKash Merchant',
-  },
-];
-
 export const BillingView: React.FC = () => {
-  const { state, showToast } = usePortalStore();
+  const {
+    state,
+    showToast,
+    addBillingInvoice,
+    deleteBillingInvoice,
+    clearAllBillingInvoices,
+  } = usePortalStore();
+
+  const invoices = state.billingInvoices || [];
+  const activeOperator =
+    state.moderators.find((m) => m.id === state.activeOperatorId) || state.moderators[0];
+  const isAdmin = activeOperator?.role === 'Lead Moderator';
+
+  const nextInvoiceId = useMemo(
+    () =>
+      getNextAsInvoiceNumber([
+        ...invoices.map((inv) => inv.id),
+        ...state.orders.map((o) => o.orderNumber),
+        ...(state.deletedOrders || []).map((d) => d.order.orderNumber),
+      ]),
+    [invoices, state.orders, state.deletedOrders]
+  );
+
+  const invoiceStats = useMemo(() => {
+    const orderInvoices = invoices.filter((i) => i.invoiceType === 'order');
+    const activeTotalBDT = invoices
+      .filter((i) => i.status !== 'Cancelled' && i.status !== 'Returned')
+      .reduce((sum, i) => sum + i.amountBDT, 0);
+    return {
+      totalCount: invoices.length,
+      orderCount: orderInvoices.length,
+      activeTotalBDT,
+    };
+  }, [invoices]);
+
+  const todayFormatted = useMemo(
+    () =>
+      new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      }),
+    []
+  );
+
+  const defaultPeriod = useMemo(() => {
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth(), 1);
+    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const fmt = (d: Date) =>
+      d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+    return `${fmt(first)} – ${fmt(last)}, ${now.getFullYear()}`;
+  }, []);
+
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [draftDate, setDraftDate] = useState(todayFormatted);
+  const [draftPeriod, setDraftPeriod] = useState(defaultPeriod);
+  const [draftAmount, setDraftAmount] = useState('1490');
+  const [draftMethod, setDraftMethod] = useState('bKash Merchant');
+  const [draftStatus, setDraftStatus] = useState<'Paid' | 'Pending' | 'Due'>('Paid');
+
+  const handleCreateInvoice = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountNum = Math.max(0, Number(draftAmount) || 0);
+    addBillingInvoice({
+      id: nextInvoiceId,
+      date: draftDate.trim() || todayFormatted,
+      period: draftPeriod.trim() || defaultPeriod,
+      amountBDT: amountNum,
+      status: draftStatus,
+      paymentMethod: draftMethod.trim() || 'bKash Merchant',
+      invoiceType: 'subscription',
+    });
+    setShowCreateForm(false);
+  };
 
   const handleDownloadPdf = async (inv: BillingInvoiceRecord) => {
     await downloadInvoicePdf(inv, state.shopSettings);
@@ -1266,85 +1323,317 @@ export const BillingView: React.FC = () => {
       <div className="rounded-2xl p-6 text-white bg-gradient-to-br from-[#EA580C] to-[#F97316] flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">
-            ● {state.shopSettings.subscriptionStatus}
+            ● {state.shopSettings.subscriptionStatus} · Auto-Sync Active
           </span>
           <h2 className="text-xl font-extrabold mt-2">{state.shopSettings.planName}</h2>
           <p className="text-xs opacity-85 mt-1">
-            Includes Unlimited Landing Pages, AI Order Extractor, 5 Moderators & CAPI Tracking.
+            Order Create / Place / Confirm হলেই অটোমেটিক Billing & Invoices আপডেট হয়।
           </p>
         </div>
         <div className="text-right">
-          <p className="text-2xl font-extrabold tabular-nums">৳1,490 / mo</p>
-          <p className="text-[11px] opacity-80">Next billing cycle: Dec 01, 2026</p>
+          <p className="text-2xl font-extrabold tabular-nums">
+            ৳{invoiceStats.activeTotalBDT.toLocaleString()}
+          </p>
+          <p className="text-[11px] opacity-90 font-mono">
+            Next Invoice #: {nextInvoiceId}
+          </p>
         </div>
       </div>
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h3 className="text-sm font-bold flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-indigo-600" /> Recent Invoices
-          </h3>
-          <div className="flex items-center gap-2">
+      <div className="grid grid-cols-3 gap-3">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Total Invoices</p>
+          <p className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            {invoiceStats.totalCount}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Confirmed Order Invoices</p>
+          <p className="text-lg font-extrabold text-indigo-600 tabular-nums mt-0.5">
+            {invoiceStats.orderCount}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5">
+          <p className="text-[11px] font-semibold text-slate-500">Net Billed Amount</p>
+          <p className="text-lg font-extrabold text-emerald-600 tabular-nums mt-0.5">
+            ৳{invoiceStats.activeTotalBDT.toLocaleString()}
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-indigo-600" /> Billing & Invoices ({invoices.length})
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Invoice format starts sequentially from{' '}
+              <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                AS-001-{new Date().getFullYear()}
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={async () => {
-                await downloadAllInvoicesPdf(RECENT_INVOICES, state.shopSettings);
-                showToast('Downloaded billing-invoices-statement.pdf');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EA580C] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5" /> All PDF
+              <Plus className="w-3.5 h-3.5" /> New Invoice ({nextInvoiceId})
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                downloadInvoicesExcel(
-                  RECENT_INVOICES,
-                  state.shopSettings,
-                  'billing-invoices-all.xlsx'
-                );
-                showToast('Downloaded billing-invoices-all.xlsx');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" /> All Excel
-            </button>
+            {invoices.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await downloadAllInvoicesPdf(invoices, state.shopSettings);
+                    showToast('Downloaded billing-invoices-statement.pdf');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" /> All PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadInvoicesExcel(
+                      invoices,
+                      state.shopSettings,
+                      'billing-invoices-all.xlsx'
+                    );
+                    showToast('Downloaded billing-invoices-all.xlsx');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> All Excel
+                </button>
+                {isAdmin && !confirmClearAll && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-rose-600 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Clear All
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
-        <div className="space-y-2 text-xs">
-          {RECENT_INVOICES.map((inv) => (
-            <div
-              key={inv.id}
-              className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800"
-            >
+
+        {confirmClearAll && isAdmin && (
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-rose-700 dark:text-rose-300">
+              সব Billing Invoice ডিলিট করে AS-001 থেকে নতুন করে শুরু করবেন?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  clearAllBillingInvoices();
+                  setConfirmClearAll(false);
+                }}
+                className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
+              >
+                Confirm Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showCreateForm && (
+          <form
+            onSubmit={handleCreateInvoice}
+            className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-slate-900 dark:text-white">
+                Create Billing Invoice · <span className="font-mono text-[#EA580C]">{nextInvoiceId}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <p className="font-bold font-mono">{inv.id}</p>
-                <p className="text-[11px] text-slate-400">
-                  {inv.date} · {inv.period}
-                </p>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Invoice Number
+                </label>
+                <input
+                  type="text"
+                  value={nextInvoiceId}
+                  readOnly
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 font-mono font-bold text-slate-700 dark:text-slate-200"
+                />
               </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-bold tabular-nums">৳{inv.amountBDT.toLocaleString()}</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">
-                  {inv.status}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadPdf(inv)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Billing Date
+                </label>
+                <input
+                  type="text"
+                  value={draftDate}
+                  onChange={(e) => setDraftDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Billing Period
+                </label>
+                <input
+                  type="text"
+                  value={draftPeriod}
+                  onChange={(e) => setDraftPeriod(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Amount (BDT)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={draftAmount}
+                  onChange={(e) => setDraftAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Payment Method
+                </label>
+                <input
+                  type="text"
+                  value={draftMethod}
+                  onChange={(e) => setDraftMethod(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Status
+                </label>
+                <select
+                  value={draftStatus}
+                  onChange={(e) => setDraftStatus(e.target.value as 'Paid' | 'Pending' | 'Due')}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
-                  <FileText className="w-3 h-3" /> PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadExcel(inv)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-3 h-3" /> Excel
-                </button>
+                  <option value="Paid">Paid</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Due">Due</option>
+                </select>
               </div>
             </div>
-          ))}
+            <div className="flex justify-end gap-2">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold cursor-pointer"
+              >
+                Save Invoice ({nextInvoiceId})
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="space-y-2 text-xs">
+          {invoices.length === 0 ? (
+            <div className="py-10 px-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/30 space-y-2">
+              <p className="font-bold text-slate-700 dark:text-slate-200">
+                কোনো Billing Invoice নেই — অর্ডার Confirm হলেই অটোমেটিক এখানে ইনভয়েস যোগ হবে
+              </p>
+              <p className="text-[11px] text-slate-500">
+                নতুন অর্ডার Confirm বা Billing Invoice তৈরি করলে নম্বর শুরু হবে{' '}
+                <span className="font-mono font-bold text-[#EA580C]">{nextInvoiceId}</span> থেকে।
+              </p>
+            </div>
+          ) : (
+            invoices.map((inv) => {
+              const isOrderInv = inv.invoiceType === 'order' || Boolean(inv.customerName);
+              return (
+                <div
+                  key={inv.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold font-mono text-slate-900 dark:text-white">{inv.id}</p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isOrderInv
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                            : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {isOrderInv ? 'Order Invoice' : 'Billing Invoice'}
+                      </span>
+                    </div>
+                    {isOrderInv && inv.customerName && (
+                      <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 mt-0.5 truncate">
+                        {inv.customerName} {inv.customerPhone ? `· ${inv.customerPhone}` : ''}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {inv.date} · {inv.itemsSummary || inv.period} · {inv.paymentMethod}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold tabular-nums">৳{inv.amountBDT.toLocaleString()}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                        inv.status === 'Paid'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : inv.status === 'Confirmed'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : inv.status === 'Pending'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {inv.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf(inv)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadExcel(inv)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3 h-3" /> Excel
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => deleteBillingInvoice(inv.id)}
+                        title="Delete Invoice (Admin Only)"
+                        className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

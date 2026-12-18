@@ -1,15 +1,8 @@
 import { jsPDF } from 'jspdf';
 import * as XLSX from 'xlsx';
-import { ShopSettings } from '../portal/types';
+import { BillingInvoiceRecord, ShopSettings } from '../portal/types';
 
-export interface BillingInvoiceRecord {
-  id: string;
-  date: string;
-  period: string;
-  amountBDT: number;
-  status: string;
-  paymentMethod: string;
-}
+export type { BillingInvoiceRecord };
 
 type RgbColor = [number, number, number];
 
@@ -239,16 +232,27 @@ export async function downloadInvoicePdf(
     color: [15, 23, 42],
   });
 
-  drawPdfText(doc, shop.shopName, 16, 59, {
+  const isOrderInvoice =
+    invoice.invoiceType === 'order' || Boolean(invoice.customerName);
+  const billedName = isOrderInvoice
+    ? invoice.customerName || 'Customer'
+    : shop.shopName;
+  const billedAddr = isOrderInvoice
+    ? invoice.customerAddress || 'Bangladesh'
+    : shop.address || 'Dhaka, Bangladesh';
+  const billedPhone = isOrderInvoice
+    ? invoice.customerPhone || ''
+    : shop.supportPhone || '';
+
+  drawPdfText(doc, billedName, 16, 59, {
     fontSize: 9.5,
-    fontStyle: 'normal',
-    color: [71, 85, 105],
+    fontStyle: 'bold',
+    color: [15, 23, 42],
     maxWidth: 94,
   });
 
-  const addrText = shop.address || 'Dhaka, Bangladesh';
-  if (PDF_UNICODE_REGEX.test(addrText)) {
-    drawPdfText(doc, addrText, 16, 65, {
+  if (PDF_UNICODE_REGEX.test(billedAddr)) {
+    drawPdfText(doc, billedAddr, 16, 65, {
       fontSize: 9.5,
       fontStyle: 'normal',
       color: [71, 85, 105],
@@ -258,9 +262,9 @@ export async function downloadInvoicePdf(
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
     doc.setFontSize(9.5);
-    doc.text(addrText, 16, 65, { maxWidth: 92 });
+    doc.text(billedAddr, 16, 65, { maxWidth: 92 });
   }
-  drawPdfText(doc, shop.supportPhone || '', 16, 76, {
+  drawPdfText(doc, billedPhone, 16, 76, {
     fontSize: 9.5,
     fontStyle: 'normal',
     color: [71, 85, 105],
@@ -277,15 +281,25 @@ export async function downloadInvoicePdf(
     fontStyle: 'normal',
     color: [71, 85, 105],
   });
-  drawPdfText(doc, `Billing Period: ${invoice.period}`, 120, 71, {
-    fontSize: 9.5,
-    fontStyle: 'normal',
-    color: [71, 85, 105],
-  });
+  drawPdfText(
+    doc,
+    isOrderInvoice
+      ? `Order Source: ${invoice.source || 'Portal'}`
+      : `Billing Period: ${invoice.period}`,
+    120,
+    71,
+    {
+      fontSize: 9.5,
+      fontStyle: 'normal',
+      color: [71, 85, 105],
+      maxWidth: 74,
+    }
+  );
   drawPdfText(doc, `Payment Method: ${invoice.paymentMethod}`, 120, 77, {
     fontSize: 9.5,
     fontStyle: 'normal',
     color: [71, 85, 105],
+    maxWidth: 74,
   });
 
   // Table Header
@@ -296,7 +310,7 @@ export async function downloadInvoicePdf(
     fontStyle: 'bold',
     color: [30, 41, 59],
   });
-  drawPdfText(doc, 'Period', 105, 96.5, {
+  drawPdfText(doc, isOrderInvoice ? 'Order Ref' : 'Period', 105, 96.5, {
     fontSize: 9.5,
     fontStyle: 'bold',
     color: [30, 41, 59],
@@ -314,23 +328,39 @@ export async function downloadInvoicePdf(
   });
 
   // Line Item Row
-  drawPdfText(doc, `${shop.planName} — Monthly Subscription`, 20, 109, {
+  const lineDesc = isOrderInvoice
+    ? invoice.itemsSummary || invoice.period || 'Order Items'
+    : `${shop.planName} — Monthly Subscription`;
+  const deliveryFee = invoice.deliveryChargeBDT || 0;
+  const discountVal = invoice.discountBDT || 0;
+  const itemSubtotal = isOrderInvoice
+    ? Math.max(0, invoice.amountBDT - deliveryFee + discountVal)
+    : invoice.amountBDT;
+
+  drawPdfText(doc, lineDesc, 20, 109, {
     fontSize: 9.5,
     fontStyle: 'normal',
     color: [15, 23, 42],
     maxWidth: 82,
   });
-  drawPdfText(doc, invoice.period, 105, 109, {
-    fontSize: 9.5,
-    fontStyle: 'normal',
-    color: [15, 23, 42],
-  });
+  drawPdfText(
+    doc,
+    isOrderInvoice ? `#${invoice.orderNumber || invoice.id}` : invoice.period,
+    105,
+    109,
+    {
+      fontSize: 9.5,
+      fontStyle: 'normal',
+      color: [15, 23, 42],
+      maxWidth: 34,
+    }
+  );
   drawPdfText(doc, '1', 142, 109, {
     fontSize: 9.5,
     fontStyle: 'normal',
     color: [15, 23, 42],
   });
-  drawPdfText(doc, `BDT ${invoice.amountBDT.toLocaleString()}`, pageWidth - 20, 109, {
+  drawPdfText(doc, `BDT ${itemSubtotal.toLocaleString()}`, pageWidth - 20, 109, {
     align: 'right',
     fontSize: 9.5,
     fontStyle: 'normal',
@@ -346,29 +376,47 @@ export async function downloadInvoicePdf(
     fontSize: 9.5,
     color: [71, 85, 105],
   });
-  drawPdfText(doc, `BDT ${invoice.amountBDT.toLocaleString()}`, pageWidth - 20, 126, {
+  drawPdfText(doc, `BDT ${itemSubtotal.toLocaleString()}`, pageWidth - 20, 126, {
     align: 'right',
     fontSize: 9.5,
     color: [71, 85, 105],
   });
 
-  drawPdfText(doc, 'VAT / Tax (0%)', summaryX, 133, {
-    fontSize: 9.5,
-    color: [71, 85, 105],
-  });
-  drawPdfText(doc, 'BDT 0', pageWidth - 20, 133, {
-    align: 'right',
-    fontSize: 9.5,
-    color: [71, 85, 105],
-  });
+  drawPdfText(
+    doc,
+    isOrderInvoice ? 'Delivery Charge' : 'VAT / Tax (0%)',
+    summaryX,
+    133,
+    {
+      fontSize: 9.5,
+      color: [71, 85, 105],
+    }
+  );
+  drawPdfText(
+    doc,
+    `BDT ${(isOrderInvoice ? deliveryFee : 0).toLocaleString()}`,
+    pageWidth - 20,
+    133,
+    {
+      align: 'right',
+      fontSize: 9.5,
+      color: [71, 85, 105],
+    }
+  );
 
   doc.setFillColor(238, 242, 255);
   doc.rect(summaryX - 4, 138, pageWidth - 16 - (summaryX - 4), 11, 'F');
-  drawPdfText(doc, 'Total Paid', summaryX, 145.5, {
-    fontSize: 11,
-    fontStyle: 'bold',
-    color: [67, 56, 202],
-  });
+  drawPdfText(
+    doc,
+    invoice.status === 'Paid' ? 'Total Paid' : 'Total Receivable',
+    summaryX,
+    145.5,
+    {
+      fontSize: 11,
+      fontStyle: 'bold',
+      color: [67, 56, 202],
+    }
+  );
   drawPdfText(doc, `BDT ${invoice.amountBDT.toLocaleString()}`, pageWidth - 20, 145.5, {
     align: 'right',
     fontSize: 11,
@@ -464,10 +512,11 @@ export function downloadInvoicesExcel(
 ): void {
   const rows = invoices.map((inv) => ({
     'Invoice ID': inv.id,
+    Type: inv.invoiceType === 'order' ? 'Order' : 'Billing',
     'Billing Date': inv.date,
-    'Billing Period': inv.period,
-    Shop: shop.shopName,
-    Plan: shop.planName,
+    Customer: inv.customerName || shop.shopName,
+    Phone: inv.customerPhone || shop.supportPhone || '',
+    'Items / Period': inv.itemsSummary || inv.period,
     'Payment Method': inv.paymentMethod,
     Status: inv.status,
     'Amount (BDT)': inv.amountBDT,
@@ -476,10 +525,11 @@ export function downloadInvoicesExcel(
   const grandTotal = invoices.reduce((s, i) => s + i.amountBDT, 0);
   rows.push({
     'Invoice ID': 'Grand Total',
+    Type: '',
     'Billing Date': '',
-    'Billing Period': `${invoices.length} invoice(s)`,
-    Shop: '',
-    Plan: '',
+    Customer: '',
+    Phone: '',
+    'Items / Period': `${invoices.length} invoice(s)`,
     'Payment Method': '',
     Status: '',
     'Amount (BDT)': grandTotal,
@@ -488,12 +538,13 @@ export function downloadInvoicesExcel(
   const worksheet = XLSX.utils.json_to_sheet(rows);
   worksheet['!cols'] = [
     { wch: 16 },
-    { wch: 15 },
-    { wch: 18 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 18 },
     { wch: 10 },
+    { wch: 14 },
+    { wch: 22 },
+    { wch: 16 },
+    { wch: 30 },
+    { wch: 18 },
+    { wch: 12 },
     { wch: 15 },
   ];
 
@@ -1070,7 +1121,7 @@ export function downloadSalesReportExcel(
 
   const ledgerWs = XLSX.utils.json_to_sheet(ledgerSheetRows);
   ledgerWs['!cols'] = [
-    { wch: 12 },
+    { wch: 16 },
     { wch: 14 },
     { wch: 22 },
     { wch: 15 },

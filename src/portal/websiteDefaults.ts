@@ -12,6 +12,7 @@ import {
   TrackingSettings,
   VisitorSessionRecord,
 } from './types';
+import { syncManyOrdersIntoBillingInvoices } from '../utils/invoiceNumbering';
 
 export const DEFAULT_LANDING_SECTIONS_ORDER: LandingSectionKey[] = [
   'hero_banner',
@@ -565,97 +566,9 @@ export const DEFAULT_CUSTOM_DOMAINS: CustomDomainRecord[] = [
   },
 ];
 
-export const DEFAULT_TRACKING_LOGS: TrackingEventLog[] = [
-  {
-    id: 'trk-seed-1',
-    eventName: 'PageView',
-    eventId: 'evt_seed_pv_101',
-    platform: 'Browser Pixel',
-    status: 'logged',
-    utmSource: 'facebook',
-    utmMedium: 'paid_social',
-    utmCampaign: 'tote_quickshop_bd',
-    landingSlug: 'blazer',
-    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'trk-seed-2',
-    eventName: 'ViewContent',
-    eventId: 'evt_seed_vc_102',
-    platform: 'Browser Pixel',
-    status: 'logged',
-    valueBDT: 4500,
-    currency: 'BDT',
-    utmSource: 'instagram',
-    utmMedium: 'paid_social',
-    utmCampaign: 'luxury_winter_2026',
-    createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'trk-seed-3',
-    eventName: 'AddToCart',
-    eventId: 'evt_seed_atc_103',
-    platform: 'Browser Pixel',
-    status: 'logged',
-    valueBDT: 5800,
-    currency: 'BDT',
-    utmSource: 'google',
-    utmMedium: 'cpc',
-    utmCampaign: 'atelier_launch_2026',
-    createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'trk-seed-4',
-    eventName: 'Purchase',
-    eventId: 'evt_seed_pur_104',
-    platform: 'Meta Pixel + CAPI',
-    status: 'logged',
-    valueBDT: 3200,
-    currency: 'BDT',
-    orderNumber: '403583',
-    landingSlug: 'panjabi-set',
-    utmSource: 'facebook',
-    utmMedium: 'paid_social',
-    utmCampaign: 'tote_quickshop_bd',
-    createdAt: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
-  },
-];
+export const DEFAULT_TRACKING_LOGS: TrackingEventLog[] = [];
 
-export const DEFAULT_VISITOR_SESSIONS: VisitorSessionRecord[] = [
-  {
-    id: 'vs-1',
-    visitorId: 'vis_bd_9012',
-    utmSource: 'facebook',
-    utmMedium: 'paid_social',
-    utmCampaign: 'tote_quickshop_bd',
-    landingSlug: 'blazer',
-    createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'vs-2',
-    visitorId: 'vis_bd_9015',
-    utmSource: 'instagram',
-    utmMedium: 'paid_social',
-    utmCampaign: 'luxury_winter_2026',
-    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'vs-3',
-    visitorId: 'vis_bd_9019',
-    utmSource: 'tiktok',
-    utmMedium: 'video',
-    utmCampaign: 'watch_reel_promo',
-    createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'vs-4',
-    visitorId: 'vis_bd_9022',
-    utmSource: 'google',
-    utmMedium: 'cpc',
-    utmCampaign: 'atelier_launch_2026',
-    createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-  },
-];
+export const DEFAULT_VISITOR_SESSIONS: VisitorSessionRecord[] = [];
 
 export const LANDING_CATEGORIES: LandingCategory[] = [
   'Blazer',
@@ -1038,6 +951,7 @@ export function normalizePortalState(
     : fallback.orders;
 
   const needsFreshZeroCleanup = !raw.freshEntryZeroCleanedV1;
+  const needsBillingCleanup = !raw.billingCleanedV1;
   const zeroedProducts = needsFreshZeroCleanup
     ? resolvedProducts.map((p) => ({ ...p, stock: 0, inStock: false }))
     : resolvedProducts;
@@ -1057,19 +971,33 @@ export function normalizePortalState(
       }))
     : baseModerators;
 
+  const finalOrders = needsFreshZeroCleanup ? [] : resolvedOrders;
+  const baseBillingInvoices =
+    needsFreshZeroCleanup || needsBillingCleanup
+      ? []
+      : Array.isArray(raw.billingInvoices)
+      ? raw.billingInvoices
+      : fallback.billingInvoices || [];
+  const finalBillingInvoices = syncManyOrdersIntoBillingInvoices(
+    baseBillingInvoices,
+    finalOrders
+  );
+
   return {
     ...fallback,
     ...raw,
     catalogCleanedV3: true,
     freshEntryZeroCleanedV1: true,
+    billingCleanedV1: true,
     products: zeroedProducts,
     categories: resolvedCategories,
-    orders: needsFreshZeroCleanup ? [] : resolvedOrders,
+    orders: finalOrders,
     deletedOrders: needsFreshZeroCleanup
       ? []
       : Array.isArray(raw.deletedOrders)
       ? raw.deletedOrders
       : fallback.deletedOrders || [],
+    billingInvoices: finalBillingInvoices,
     preOrders: needsFreshZeroCleanup
       ? []
       : Array.isArray(raw.preOrders)

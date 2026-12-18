@@ -29,6 +29,7 @@ import { CartDrawer } from './components/CartDrawer';
 import { OrdersModal } from './components/OrdersModal';
 import { Footer } from './components/Footer';
 import { formatVariantWithColor } from './utils/colors';
+import { getNextAsInvoiceNumber } from './utils/invoiceNumbering';
 import { PolicyContentRenderer } from './components/portal/WebsitePolicyManagerView';
 import { LiveLandingPageView } from './components/portal/LiveLandingPageView';
 import { SocialIconGlyph } from './components/portal/SocialIconGlyph';
@@ -1945,6 +1946,12 @@ const PortalShell: React.FC = () => {
       })),
     });
 
+    setStorefrontOrders((prev) =>
+      prev.map((so) =>
+        so === enrichedOrder ? { ...so, orderNumber: created.orderNumber } : so
+      )
+    );
+
     void dispatchTrackingEvent({
       eventName: 'AddPaymentInfo',
       settings: state.trackingSettings,
@@ -1971,12 +1978,23 @@ const PortalShell: React.FC = () => {
     [cart]
   );
 
+  const nextStorefrontOrderNumber = useMemo(
+    () =>
+      getNextAsInvoiceNumber([
+        ...state.orders.map((o) => o.orderNumber),
+        ...(state.deletedOrders || []).map((d) => d.order.orderNumber),
+        ...(state.billingInvoices || []).map((inv) => inv.id),
+      ]),
+    [state.orders, state.deletedOrders, state.billingInvoices]
+  );
+
   const sharedDrawers = (
     <>
       <CartDrawer
         isOpen={isCartOpen}
         items={cart}
         currency={currency}
+        nextOrderNumber={nextStorefrontOrderNumber}
         onClose={() => setIsCartOpen(false)}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}

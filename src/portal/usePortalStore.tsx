@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import {
+  BillingInvoiceRecord,
   BrandRecord,
   CategoryRecord,
   CourierIntegration,
@@ -35,6 +36,12 @@ import {
   evaluateCustomerTrustFromOrders,
   isOrderDeliveryBlocked,
 } from '../utils/customerRisk';
+import {
+  getNextAsInvoiceNumber,
+  removeOrdersFromBillingInvoices,
+  syncManyOrdersIntoBillingInvoices,
+  syncOrderIntoBillingInvoices,
+} from '../utils/invoiceNumbering';
 
 const STORAGE_KEY = 'as_luxury_portal_state_v2';
 
@@ -158,6 +165,12 @@ interface PortalContextValue {
   ) => SupplyPaymentRecord;
   updateSupplyPaymentRecord: (record: SupplyPaymentRecord) => void;
   deleteSupplyPaymentRecord: (id: string) => void;
+  // Billing & Invoices
+  addBillingInvoice: (
+    payload: Omit<BillingInvoiceRecord, 'id'> & { id?: string }
+  ) => BillingInvoiceRecord;
+  deleteBillingInvoice: (id: string) => boolean;
+  clearAllBillingInvoices: () => boolean;
   resetDemoData: () => void;
 }
 
@@ -180,6 +193,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const [toast, setToast] = useState<string | null>(null);
+  const stateRef = useRef<PortalState>(state);
+  stateRef.current = state;
 
   useEffect(() => {
     try {
@@ -216,91 +231,102 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? payload.codAmountBDT
         : Math.max(0, subtotalBDT - discountBDT + payload.deliveryChargeBDT);
     const loc = detectLocationFromAddress(payload.address);
-    const orderNumber = String(Math.floor(100000 + Math.random() * 899999));
 
-    let createdOrder!: PortalOrder;
+    const currentSnap = stateRef.current;
+    const orderNumber = getNextAsInvoiceNumber([
+      ...currentSnap.orders.map((o) => o.orderNumber),
+      ...(currentSnap.deletedOrders || []).map((d) => d.order.orderNumber),
+      ...(currentSnap.billingInvoices || []).map((inv) => inv.id),
+    ]);
+
+    const orderCfg = currentSnap.shopSettings.orderSettings;
+    const autoHoldEnabled =
+      orderCfg.autoFraudAlert && (orderCfg.autoHoldRiskyCustomer ?? true);
+    const autoHoldBelowPct = orderCfg.autoHoldBelowPct ?? 50;
+    const signalGradeB = orderCfg.signalGradeB ?? true;
+
+    const trust = evaluateCustomerTrustFromOrders(currentSnap.orders, payload.customerPhone, {
+      explicitRateOverride: payload.customerSuccessRateOverride,
+      autoHoldBelowPct,
+      autoHoldEnabled,
+      signalGradeB,
+    });
+
+    const isGradeCRisk = trust.gradeInfo.grade === 'C';
+    const isGradeBModerate = trust.gradeInfo.grade === 'B';
+    const autoHeld = isGradeCRisk && autoHoldEnabled;
+
+    const shouldConfirm =
+      !autoHeld &&
+      !isGradeCRisk &&
+      !isGradeBModerate &&
+      (payload.autoConfirm || orderCfg.autoConfirmWebsite);
+    const nowIso = new Date().toISOString();
+
+    const resolvedStatus: OrderStatus = autoHeld
+      ? 'hold'
+      : shouldConfirm
+      ? 'confirmed'
+      : 'placed';
+
+    const createdOrder: PortalOrder = {
+      id: `ord-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      orderNumber,
+      createdAt: nowIso,
+      confirmedAt: shouldConfirm ? nowIso : undefined,
+      entryMode: payload.entryMode,
+      orderType: payload.orderType || 'retail',
+      companyName: payload.companyName?.trim() || undefined,
+      source: payload.source,
+      utmSource: payload.utmSource,
+      utmMedium: payload.utmMedium,
+      utmCampaign: payload.utmCampaign,
+      utmContent: payload.utmContent,
+      utmTerm: payload.utmTerm,
+      landingPageId: payload.landingPageId,
+      landingPageSlug: payload.landingPageSlug,
+      customerName: payload.customerName.trim() || 'Guest Customer',
+      customerPhone: payload.customerPhone.trim(),
+      address: payload.address.trim(),
+      division: loc.division,
+      district: payload.district?.trim() || loc.district,
+      thana: payload.thana?.trim() || loc.thana,
+      deliveryZoneName: payload.deliveryZoneName,
+      deliveryChargeBDT: payload.deliveryChargeBDT,
+      discountBDT,
+      subtotalBDT,
+      codAmountBDT,
+      status: resolvedStatus,
+      courierStatus: 'not_booked',
+      moderatorId: payload.moderatorId || currentSnap.moderators[0]?.id || 'mod-hridoy',
+      courierNote: payload.courierNote,
+      items: payload.items,
+      stockDeducted: true,
+      customerSuccessRate: trust.successRate,
+      customerPriorOrders: trust.priorOrdersCount,
+      riskLevel: trust.gradeInfo.riskLevel,
+      customerGrade: trust.gradeInfo.grade,
+      holdReason: autoHeld
+        ? `Auto-Hold (Grade C · Risk/Fraud): ডেলিভারি রেশিও ${trust.successRate}% (≤ ${autoHoldBelowPct}%)`
+        : undefined,
+      riskSignal: autoHeld
+        ? `Grade C · Risk/Fraud (${trust.successRate}%) — কনফার্ম না করে ডেলিভারি দেওয়া যাবে না`
+        : isGradeCRisk
+        ? `Grade C · Risk/Fraud (${trust.successRate}%) — কুরিয়ারের আগে কল করে কনফার্ম করুন`
+        : isGradeBModerate && signalGradeB
+        ? `Signal (Grade B): ডেলিভারি রেশিও ${trust.successRate}% — কল করে কনফার্ম করুন`
+        : undefined,
+      riskVerified: trust.gradeInfo.grade === 'A',
+    };
+
+    stateRef.current = {
+      ...currentSnap,
+      orders: [createdOrder, ...currentSnap.orders],
+    };
 
     setState((prev) => {
-      const orderCfg = prev.shopSettings.orderSettings;
-      const autoHoldEnabled =
-        orderCfg.autoFraudAlert && (orderCfg.autoHoldRiskyCustomer ?? true);
-      const autoHoldBelowPct = orderCfg.autoHoldBelowPct ?? 50;
-      const signalGradeB = orderCfg.signalGradeB ?? true;
-
-      const trust = evaluateCustomerTrustFromOrders(prev.orders, payload.customerPhone, {
-        explicitRateOverride: payload.customerSuccessRateOverride,
-        autoHoldBelowPct,
-        autoHoldEnabled,
-        signalGradeB,
-      });
-
-      const isGradeCRisk = trust.gradeInfo.grade === 'C';
-      const isGradeBModerate = trust.gradeInfo.grade === 'B';
-      const autoHeld = isGradeCRisk && autoHoldEnabled;
-
-      // Never auto-confirm Risk/Fraud (Grade C) or flagged Grade B orders — require verification call first
-      const shouldConfirm =
-        !autoHeld &&
-        !isGradeCRisk &&
-        !isGradeBModerate &&
-        (payload.autoConfirm || orderCfg.autoConfirmWebsite);
-      const nowIso = new Date().toISOString();
-
-      const resolvedStatus: OrderStatus = autoHeld
-        ? 'hold'
-        : shouldConfirm
-        ? 'confirmed'
-        : 'placed';
-
-      createdOrder = {
-        id: `ord-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        orderNumber,
-        createdAt: nowIso,
-        confirmedAt: shouldConfirm ? nowIso : undefined,
-        entryMode: payload.entryMode,
-        orderType: payload.orderType || 'retail',
-        companyName: payload.companyName?.trim() || undefined,
-        source: payload.source,
-        utmSource: payload.utmSource,
-        utmMedium: payload.utmMedium,
-        utmCampaign: payload.utmCampaign,
-        utmContent: payload.utmContent,
-        utmTerm: payload.utmTerm,
-        landingPageId: payload.landingPageId,
-        landingPageSlug: payload.landingPageSlug,
-        customerName: payload.customerName.trim() || 'Guest Customer',
-        customerPhone: payload.customerPhone.trim(),
-        address: payload.address.trim(),
-        division: loc.division,
-        district: payload.district?.trim() || loc.district,
-        thana: payload.thana?.trim() || loc.thana,
-        deliveryZoneName: payload.deliveryZoneName,
-        deliveryChargeBDT: payload.deliveryChargeBDT,
-        discountBDT,
-        subtotalBDT,
-        codAmountBDT,
-        status: resolvedStatus,
-        courierStatus: 'not_booked',
-        moderatorId: payload.moderatorId || prev.moderators[0]?.id || 'mod-hridoy',
-        courierNote: payload.courierNote,
-        items: payload.items,
-        stockDeducted: true,
-        customerSuccessRate: trust.successRate,
-        customerPriorOrders: trust.priorOrdersCount,
-        riskLevel: trust.gradeInfo.riskLevel,
-        customerGrade: trust.gradeInfo.grade,
-        holdReason: autoHeld
-          ? `Auto-Hold (Grade C · Risk/Fraud): ডেলিভারি রেশিও ${trust.successRate}% (≤ ${autoHoldBelowPct}%)`
-          : undefined,
-        riskSignal: autoHeld
-          ? `Grade C · Risk/Fraud (${trust.successRate}%) — কনফার্ম না করে ডেলিভারি দেওয়া যাবে না`
-          : isGradeCRisk
-          ? `Grade C · Risk/Fraud (${trust.successRate}%) — কুরিয়ারের আগে কল করে কনফার্ম করুন`
-          : isGradeBModerate && signalGradeB
-          ? `Signal (Grade B): ডেলিভারি রেশিও ${trust.successRate}% — কল করে কনফার্ম করুন`
-          : undefined,
-        riskVerified: trust.gradeInfo.grade === 'A',
-      };
+      // Order payload prepared synchronously above; update stock, SMS & landing stats against latest state
+      const orderForState = createdOrder;
 
       // Decrement product stocks & record exact auto stock-out movement per SKU
       const invoiceMovements: StockMovement[] = [];
@@ -321,8 +347,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             quantity: orderedQty,
             previousStock,
             newStock: nextStock,
-            orderNumber: createdOrder.orderNumber,
-            remark: `Auto stock-out · Invoice #${createdOrder.orderNumber} (${createdOrder.customerName})`,
+            orderNumber: orderForState.orderNumber,
+            remark: `Auto stock-out · Invoice #${orderForState.orderNumber} (${orderForState.customerName})`,
             createdAt: nowIso,
           });
           return { ...p, stock: nextStock, inStock: nextStock > 0 };
@@ -338,9 +364,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         nextSmsLogs = [
           {
             id: `sms-${Date.now()}`,
-            phone: createdOrder.customerPhone,
+            phone: orderForState.customerPhone,
             event: 'Order Placed',
-            message: `Dear ${createdOrder.customerName}, thank you for your AS LUXURY COLLECTION order #${createdOrder.orderNumber} (COD ৳${createdOrder.codAmountBDT.toLocaleString()}).`,
+            message: `Dear ${orderForState.customerName}, thank you for your AS LUXURY COLLECTION order #${orderForState.orderNumber} (COD ৳${orderForState.codAmountBDT.toLocaleString()}).`,
             creditsUsed: 1,
             status: 'sent',
             createdAt: nowIso,
@@ -362,7 +388,11 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return {
         ...prev,
-        orders: [createdOrder, ...prev.orders],
+        orders: [orderForState, ...prev.orders],
+        billingInvoices: syncOrderIntoBillingInvoices(
+          prev.billingInvoices || [],
+          orderForState
+        ),
         products: nextProducts,
         stockMovements: [...invoiceMovements, ...(prev.stockMovements || [])],
         smsBalance: nextSmsBalance,
@@ -433,7 +463,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       });
 
-      return { ...prev, orders, smsBalance, smsLogs: newSmsLogs };
+      return {
+        ...prev,
+        orders,
+        billingInvoices: syncManyOrdersIntoBillingInvoices(
+          prev.billingInvoices || [],
+          orders
+        ),
+        smsBalance,
+        smsLogs: newSmsLogs,
+      };
     });
     if (blockedReason) {
       showToast(`⚠️ Order ${blockedReason} Hold/Risk অবস্থায় আছে! ডেলিভারির আগে Verify & Confirm করুন।`);
@@ -488,7 +527,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
         });
 
-        return { ...prev, orders, smsBalance, smsLogs: newSmsLogs };
+        return {
+          ...prev,
+          orders,
+          billingInvoices: syncManyOrdersIntoBillingInvoices(
+            prev.billingInvoices || [],
+            orders
+          ),
+          smsBalance,
+          smsLogs: newSmsLogs,
+        };
       });
       if (confirmedOrderNo) {
         showToast(
@@ -532,7 +580,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           holdReason: undefined,
         };
       });
-      return { ...prev, orders, smsBalance, smsLogs };
+      return {
+        ...prev,
+        orders,
+        billingInvoices: syncManyOrdersIntoBillingInvoices(
+          prev.billingInvoices || [],
+          orders
+        ),
+        smsBalance,
+        smsLogs,
+      };
     });
     showToast(`${orderIds.length} order(s) verified & confirmed.`);
   }, [showToast]);
@@ -580,7 +637,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           confirmedAt: o.confirmedAt || nowIso,
         };
       });
-      return { ...prev, orders };
+      return {
+        ...prev,
+        orders,
+        billingInvoices: syncManyOrdersIntoBillingInvoices(
+          prev.billingInvoices || [],
+          orders
+        ),
+      };
     });
 
     if (targetOrders.length === 0 && blockedCount > 0) {
@@ -699,7 +763,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         return { ...o, courierStatus, status: nextOrderStatus };
       });
-      return { ...prev, orders, smsBalance, smsLogs };
+      return {
+        ...prev,
+        orders,
+        billingInvoices: syncManyOrdersIntoBillingInvoices(
+          prev.billingInvoices || [],
+          orders
+        ),
+        smsBalance,
+        smsLogs,
+      };
     });
     showToast(`Courier parcel status updated.`);
   }, [showToast]);
@@ -778,7 +851,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             confirmedAt,
           };
         });
-        return { ...prev, orders, smsBalance, smsLogs };
+        return {
+          ...prev,
+          orders,
+          billingInvoices: syncManyOrdersIntoBillingInvoices(
+            prev.billingInvoices || [],
+            orders
+          ),
+          smsBalance,
+          smsLogs,
+        };
       });
       showToast('Order tracking & product location details updated.');
     },
@@ -841,6 +923,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...prev,
         products: nextProducts,
         orders: nextOrders,
+        billingInvoices: syncManyOrdersIntoBillingInvoices(
+          prev.billingInvoices || [],
+          nextOrders
+        ),
         stockMovements: [...returnMovements, ...(prev.stockMovements || [])],
       };
     });
@@ -907,6 +993,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev,
           products: nextProducts,
           orders: nextOrders,
+          billingInvoices: syncManyOrdersIntoBillingInvoices(
+            prev.billingInvoices || [],
+            nextOrders
+          ),
           stockMovements: [...returnMovements, ...(prev.stockMovements || [])],
         };
       });
@@ -952,6 +1042,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev,
           orders: prev.orders.filter((o) => !idSet.has(o.id)),
           deletedOrders: [...archived, ...(prev.deletedOrders || [])],
+          billingInvoices: removeOrdersFromBillingInvoices(
+            prev.billingInvoices || [],
+            targets
+          ),
         };
       });
 
@@ -994,6 +1088,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev,
           orders: [...restoredOrders, ...prev.orders],
           deletedOrders: currentBin.filter((d) => !delSet.has(d.id)),
+          billingInvoices: syncManyOrdersIntoBillingInvoices(
+            prev.billingInvoices || [],
+            restoredOrders
+          ),
         };
       });
 
@@ -1230,11 +1328,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return {
           ...prev,
           freshEntryZeroCleanedV1: true,
+          billingCleanedV1: true,
           products: clearProductsToo
             ? []
             : prev.products.map((p) => ({ ...p, stock: 0, inStock: false })),
           orders: [],
           deletedOrders: [],
+          billingInvoices: [],
           preOrders: [],
           restockListIds: [],
           stockMovements: [],
@@ -1717,6 +1817,81 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [showToast]
   );
 
+  const addBillingInvoice = useCallback(
+    (payload: Omit<BillingInvoiceRecord, 'id'> & { id?: string }): BillingInvoiceRecord => {
+      const currentSnap = stateRef.current;
+      const existingIds = [
+        ...(currentSnap.billingInvoices || []).map((inv) => inv.id),
+        ...currentSnap.orders.map((o) => o.orderNumber),
+        ...(currentSnap.deletedOrders || []).map((d) => d.order.orderNumber),
+      ];
+      const nextId = payload.id?.trim() || getNextAsInvoiceNumber(existingIds);
+      const created: BillingInvoiceRecord = {
+        invoiceType: 'subscription',
+        ...payload,
+        id: nextId,
+      };
+      stateRef.current = {
+        ...currentSnap,
+        billingInvoices: [created, ...(currentSnap.billingInvoices || [])],
+      };
+      setState((prev) => ({
+        ...prev,
+        billingInvoices: [created, ...(prev.billingInvoices || [])],
+      }));
+      showToast(`Billing invoice #${created.id} created.`);
+      return created;
+    },
+    [showToast]
+  );
+
+  const deleteBillingInvoice = useCallback(
+    (id: string): boolean => {
+      let blocked = false;
+      setState((prev) => {
+        const op =
+          prev.moderators.find((m) => m.id === prev.activeOperatorId) || prev.moderators[0];
+        if (!op || op.role !== 'Lead Moderator') {
+          blocked = true;
+          return prev;
+        }
+        return {
+          ...prev,
+          billingInvoices: (prev.billingInvoices || []).filter((inv) => inv.id !== id),
+        };
+      });
+      if (blocked) {
+        showToast('⛔ শুধুমাত্র Admin Billing Invoice ডিলিট করতে পারবেন।');
+        return false;
+      }
+      showToast(`Billing invoice #${id} deleted.`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const clearAllBillingInvoices = useCallback((): boolean => {
+    let blocked = false;
+    setState((prev) => {
+      const op =
+        prev.moderators.find((m) => m.id === prev.activeOperatorId) || prev.moderators[0];
+      if (!op || op.role !== 'Lead Moderator') {
+        blocked = true;
+        return prev;
+      }
+      return {
+        ...prev,
+        billingInvoices: [],
+      };
+    });
+    if (blocked) {
+      showToast('⛔ শুধুমাত্র Admin সব Billing Invoice ডিলিট করতে পারবেন।');
+      return false;
+    }
+    showToast('সব Billing Invoice ডিলিট করা হয়েছে। নতুন নম্বর AS-001 থেকে শুরু হবে।');
+    return true;
+  }, [showToast]);
+
   const resetDemoData = useCallback(() => {
     setState(INITIAL_PORTAL_STATE);
     localStorage.removeItem(STORAGE_KEY);
@@ -1786,6 +1961,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addSupplyPaymentRecord,
         updateSupplyPaymentRecord,
         deleteSupplyPaymentRecord,
+        addBillingInvoice,
+        deleteBillingInvoice,
+        clearAllBillingInvoices,
         resetDemoData,
       }}
     >

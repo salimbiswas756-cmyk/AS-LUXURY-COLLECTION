@@ -694,15 +694,36 @@ export interface DeletedOrderRecord {
   deleteReason?: string;
 }
 
+export interface BillingInvoiceRecord {
+  id: string;
+  date: string;
+  period: string;
+  amountBDT: number;
+  status: string;
+  paymentMethod: string;
+  invoiceType?: 'order' | 'subscription';
+  orderId?: string;
+  orderNumber?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  itemsSummary?: string;
+  deliveryChargeBDT?: number;
+  discountBDT?: number;
+  source?: string;
+}
+
 export interface PortalState {
   catalogCleanedV3?: boolean;
   freshEntryZeroCleanedV1?: boolean;
+  billingCleanedV1?: boolean;
   products: PortalProduct[];
   categories: CategoryRecord[];
   productTypes: ProductType[];
   brands: BrandRecord[];
   orders: PortalOrder[];
   deletedOrders?: DeletedOrderRecord[];
+  billingInvoices?: BillingInvoiceRecord[];
   preOrders: PreOrder[];
   supplyRecords?: SupplyRecord[];
   supplyPaymentRecords?: SupplyPaymentRecord[];
@@ -728,4 +749,5 @@ export interface PortalState {
     previewLabel: string;
   };
 }
+
 

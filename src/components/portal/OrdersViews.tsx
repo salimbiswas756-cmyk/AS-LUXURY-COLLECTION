@@ -289,6 +289,7 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
   );
   const [courierNote, setCourierNote] = useState('');
   const [customCod, setCustomCod] = useState<string>('');
+  const [confirmImmediately, setConfirmImmediately] = useState(true);
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [pickerColors, setPickerColors] = useState<Record<string, string>>({});
@@ -451,6 +452,7 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
       moderatorId: moderatorId || state.moderators[0]?.id,
       courierNote: courierNote.trim() || undefined,
       items,
+      autoConfirm: confirmImmediately,
       customerSuccessRateOverride: rateOverride,
     });
 
@@ -934,6 +936,23 @@ export const CreateOrderView: React.FC<{ onNavigate: (p: PortalPageId) => void }
               />
             </div>
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/60 cursor-pointer text-xs">
+            <input
+              type="checkbox"
+              checked={confirmImmediately}
+              onChange={(e) => setConfirmImmediately(e.target.checked)}
+              className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+            />
+            <div>
+              <span className="font-bold text-emerald-800 dark:text-emerald-200 block">
+                Place Order করলে সাথে সাথে Confirm & Billing Invoice আপডেট হবে
+              </span>
+              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                (Grade C / Risk Hold অর্ডার ভেরিফিকেশনের পর Confirm করলে Billing & Invoices-এ যোগ হবে)
+              </span>
+            </div>
+          </label>
 
           <div className="flex items-center justify-between pt-2">
             <div>

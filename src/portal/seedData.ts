@@ -17,9 +17,7 @@ import {
   DEFAULT_POLICY_PAGES,
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_SOCIAL_WIDGETS,
-  DEFAULT_TRACKING_LOGS,
   DEFAULT_TRACKING_SETTINGS,
-  DEFAULT_VISITOR_SESSIONS,
 } from './websiteDefaults';
 
 export const DEFAULT_SUPPLY_RECORDS: SupplyRecord[] = [];
@@ -64,6 +62,7 @@ export const INITIAL_ORDERS: PortalOrder[] = [];
 export const INITIAL_PORTAL_STATE: PortalState = {
   catalogCleanedV3: true,
   freshEntryZeroCleanedV1: true,
+  billingCleanedV1: true,
   products: INITIAL_PRODUCTS,
   categories: [
     { id: 'cat-blazer', name: 'Blazer', slug: 'blazer', featured: true, description: 'Structured tailored blazers for formal & smart-casual wear' },
@@ -286,8 +285,8 @@ export const INITIAL_PORTAL_STATE: PortalState = {
   inbox: [],
   restockListIds: [],
   stockMovements: [],
-  trackingLogs: DEFAULT_TRACKING_LOGS,
-  visitorSessions: DEFAULT_VISITOR_SESSIONS,
+  trackingLogs: [],
+  visitorSessions: [],
   activeOperatorId: 'mod-hridoy',
   websiteSettings: {
     theme: 'Luxury Editorial',
@@ -359,6 +358,7 @@ export const INITIAL_PORTAL_STATE: PortalState = {
   supplyRecords: DEFAULT_SUPPLY_RECORDS,
   supplyPaymentRecords: DEFAULT_SUPPLY_PAYMENTS,
   deletedOrders: [],
+  billingInvoices: [],
   productTypeLabels: {
     singular: 'Category',
     plural: 'Categories',

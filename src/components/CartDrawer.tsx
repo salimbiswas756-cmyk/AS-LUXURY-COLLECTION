@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import { CartItem, Currency, OrderRecord, PaymentMethod } from '../types';
 import { formatPrice } from '../data/products';
+import { getNextAsInvoiceNumber } from '../utils/invoiceNumbering';
 import { ProductVisual } from './ProductVisual';
 
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
   currency: Currency;
+  nextOrderNumber?: string;
   onClose: () => void;
   onUpdateQuantity: (productId: string, variant: string, delta: number) => void;
   onRemoveItem: (productId: string, variant: string) => void;
@@ -31,6 +33,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
   items,
   currency,
+  nextOrderNumber,
   onClose,
   onUpdateQuantity,
   onRemoveItem,
@@ -103,9 +106,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
     setFormError(null);
 
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
     const newOrder: OrderRecord = {
-      orderNumber: `AS-${randomDigits}`,
+      orderNumber: nextOrderNumber || getNextAsInvoiceNumber([]),
       createdAt: new Date().toISOString(),
       currency,
       items: [...items],

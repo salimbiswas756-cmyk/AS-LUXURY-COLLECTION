@@ -7,6 +7,7 @@ export type PortalPageId =
   | 'admin-staff'
   | 'admin-excel'
   | 'admin-system'
+  | 'admin-recycle-bin'
   | 'inbox'
   | 'create-order'
   | 'orders'

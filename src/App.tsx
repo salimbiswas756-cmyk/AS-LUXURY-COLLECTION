@@ -2101,6 +2101,14 @@ const PortalShell: React.FC = () => {
             onVisitWebsite={navigateToMainWebsite}
           />
         );
+      case 'admin-recycle-bin':
+        return (
+          <AdminPanelView
+            initialTab="recycle-bin"
+            onNavigate={handleNavigate}
+            onVisitWebsite={navigateToMainWebsite}
+          />
+        );
       case 'inbox':
         return <InboxView onNavigate={handleNavigate} />;
       case 'create-order':

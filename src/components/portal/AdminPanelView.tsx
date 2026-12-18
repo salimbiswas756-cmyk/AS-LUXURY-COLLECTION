@@ -65,8 +65,9 @@ import {
   signOutGmail,
 } from '../../utils/gmailClient';
 import { GmailExcelConfirmModal, GoogleSignInButton } from './GmailExcelModal';
+import { RecycleBinView } from './OrdersViews';
 
-export type AdminTab = 'admin' | 'permissions' | 'staff' | 'excel' | 'system';
+export type AdminTab = 'admin' | 'permissions' | 'staff' | 'excel' | 'system' | 'recycle-bin';
 
 interface AdminPanelViewProps {
   initialTab?: AdminTab;
@@ -599,6 +600,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       label: 'Couriers & Backup',
       icon: <Database className="w-4 h-4" />,
     },
+    {
+      id: 'recycle-bin',
+      label: `Recycle Bin (${(state.deletedOrders || []).length})`,
+      icon: <Trash2 className="w-4 h-4" />,
+    },
   ];
 
   return (
@@ -760,6 +766,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer transition-colors"
           >
             <Mail className="w-3.5 h-3.5" /> Send to Gmail
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('recycle-bin')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/30 hover:bg-rose-500/30 text-rose-200 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Recycle Bin ({(state.deletedOrders || []).length})
           </button>
           <button
             type="button"
@@ -2127,6 +2140,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB 6: RECYCLE BIN (ADMIN-ONLY DELETED ORDERS ARCHIVE) */}
+      {activeTab === 'recycle-bin' && <RecycleBinView onNavigate={onNavigate} />}
 
       {/* Mandatory Confirmation Modal before Sending via Gmail */}
       <GmailExcelConfirmModal

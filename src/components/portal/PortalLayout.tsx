@@ -240,6 +240,7 @@ const NAV_ITEMS: NavGroup[] = [
       { id: 'admin-staff', label: 'Staff Settings', icon: <UserCog className="w-4 h-4" /> },
       { id: 'admin-excel', label: 'Daily Excel & Gmail', icon: <FileSpreadsheet className="w-4 h-4" /> },
       { id: 'admin-system', label: 'Couriers & Backup', icon: <Database className="w-4 h-4" /> },
+      { id: 'admin-recycle-bin', label: 'Recycle Bin', icon: <Trash2 className="w-4 h-4" /> },
     ],
   },
 ];
@@ -443,7 +444,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                       {child.icon}
                     </span>
                     <span className="truncate">{child.label}</span>
-                    {child.id === 'recycle-bin' && deletedOrdersCount > 0 && (
+                    {(child.id === 'recycle-bin' || child.id === 'admin-recycle-bin') && deletedOrdersCount > 0 && (
                       <span className="ml-auto px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 tabular-nums">
                         {deletedOrdersCount}
                       </span>

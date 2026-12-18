@@ -169,6 +169,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     updateCourier,
     setDefaultCourier,
     updateLandingPage,
+    zeroStockAndClearEntries,
     resetDemoData,
     showToast,
   } = usePortalStore();
@@ -188,6 +189,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     state.websiteSettings.announcementText
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmCleanEntries, setConfirmCleanEntries] = useState(false);
 
   // Add Staff state
   const [showAddStaff, setShowAddStaff] = useState(false);
@@ -2102,18 +2104,63 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <Download className="w-4 h-4" /> Download Full JSON Backup
               </button>
 
+              {!confirmCleanEntries ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanEntries(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-xl border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Zero Stock & Clear All Entry Data
+                </button>
+              ) : (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
+                  <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" /> সব স্টক জিরো ও সব অর্ডার/লেজার/সাপ্লাই এন্ট্রি মুছবেন?
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        zeroStockAndClearEntries(false);
+                        setConfirmCleanEntries(false);
+                      }}
+                      className="flex-1 py-1.5 px-2 rounded-lg bg-amber-600 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Keep Products (Stock 0)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        zeroStockAndClearEntries(true);
+                        setConfirmCleanEntries(false);
+                      }}
+                      className="flex-1 py-1.5 px-2 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Clear Products Too
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCleanEntries(false)}
+                      className="py-1.5 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {!confirmReset ? (
                 <button
                   type="button"
                   onClick={() => setConfirmReset(true)}
                   className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> Reset Demo Workspace Data
+                  <RotateCcw className="w-3.5 h-3.5" /> Reset Workspace Data
                 </button>
               ) : (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2">
                   <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5" /> Confirm reset to default AS LUXURY dataset?
+                    <AlertTriangle className="w-3.5 h-3.5" /> Confirm reset to clean AS LUXURY workspace?
                   </p>
                   <div className="flex items-center gap-2">
                     <button

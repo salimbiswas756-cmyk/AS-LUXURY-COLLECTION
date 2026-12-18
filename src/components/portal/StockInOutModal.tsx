@@ -132,13 +132,18 @@ export const StockInOutModal: React.FC<StockInOutModalProps> = ({
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
             required
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
+            disabled={state.products.length === 0}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium disabled:opacity-60"
           >
-            {state.products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.sku}) — {p.stock} pcs in stock
-              </option>
-            ))}
+            {state.products.length === 0 ? (
+              <option value="">No products yet — add a product first</option>
+            ) : (
+              state.products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.sku}) — {p.stock} pcs in stock
+                </option>
+              ))
+            )}
           </select>
         </div>
 

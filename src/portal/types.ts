@@ -696,6 +696,7 @@ export interface DeletedOrderRecord {
 
 export interface PortalState {
   catalogCleanedV3?: boolean;
+  freshEntryZeroCleanedV1?: boolean;
   products: PortalProduct[];
   categories: CategoryRecord[];
   productTypes: ProductType[];

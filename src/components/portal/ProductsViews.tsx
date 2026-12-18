@@ -79,7 +79,8 @@ const LOCAL_PRODUCT_IMAGES = [
 
 // ==================== 1. PRODUCTS LIST VIEW ====================
 export const ProductsListView: React.FC = () => {
-  const { state, addProduct, updateProduct, deleteProduct, showToast } = usePortalStore();
+  const { state, addProduct, updateProduct, deleteProduct, clearAllProducts, showToast } =
+    usePortalStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('All');
   const [activeTab, setActiveTab] = useState<'catalog' | 'ledger'>('catalog');
@@ -91,12 +92,16 @@ export const ProductsListView: React.FC = () => {
   });
   const [editing, setEditing] = useState<PortalProduct | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [confirmClearCatalog, setConfirmClearCatalog] = useState(false);
   const [stockModal, setStockModal] = useState<{
     open: boolean;
     productId?: string;
     type: StockMovementType;
   }>({ open: false, type: 'in' });
   const [adLaunchTarget, setAdLaunchTarget] = useState<AdLaunchTarget | null>(null);
+  const activeOperator =
+    state.moderators.find((m) => m.id === state.activeOperatorId) || state.moderators[0];
+  const isAdmin = activeOperator?.role === 'Lead Moderator';
 
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -372,7 +377,41 @@ export const ProductsListView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isAdmin && state.products.length > 0 && activeTab === 'catalog' && (
+            !confirmClearCatalog ? (
+              <button
+                type="button"
+                onClick={() => setConfirmClearCatalog(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-300 text-xs font-semibold hover:bg-rose-100 cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Clear Demo Catalog
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800">
+                <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                  সব প্রোডাক্ট ডিলিট?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAllProducts();
+                    setConfirmClearCatalog(false);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearCatalog(false)}
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold cursor-pointer"
+                >
+                  No
+                </button>
+              </div>
+            )
+          )}
           <button
             type="button"
             onClick={() => setStockModal({ open: true, type: 'in' })}
@@ -478,7 +517,19 @@ export const ProductsListView: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {filtered.map((p) => (
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <p className="font-semibold text-slate-600 dark:text-slate-300">
+                    কোনো প্রোডাক্ট পাওয়া যায়নি।
+                  </p>
+                  <p className="text-[11px] mt-1">
+                    উপরে &ldquo;+ Add Product&rdquo; বাটনে ক্লিক করে আপনার আসল প্রোডাক্ট এন্ট্রি করুন।
+                  </p>
+                </td>
+              </tr>
+            ) : (
+              filtered.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                 <td className="py-3.5 px-4">
                   <div className="flex items-center gap-3">
@@ -612,7 +663,8 @@ export const ProductsListView: React.FC = () => {
                   </div>
                 </td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
       </div>

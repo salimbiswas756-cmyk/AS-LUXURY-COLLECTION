@@ -105,6 +105,8 @@ interface PortalContextValue {
   addProduct: (product: Omit<PortalProduct, 'id'>) => void;
   updateProduct: (product: PortalProduct) => void;
   deleteProduct: (id: string) => void;
+  clearAllProducts: () => boolean;
+  zeroStockAndClearEntries: (clearProductsToo?: boolean) => boolean;
   updateProductProfitCost: (productId: string, costPriceBDT: number) => void;
   toggleRestockList: (productId: string) => void;
   recordStockMovement: (payload: {
@@ -1132,7 +1134,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!pre || pre.status === 'converted') return;
     const matchedProduct =
       state.products.find((p) => p.id === pre.linkedProductId) || state.products[0];
-    const unitPrice = pre.priceToldBDT || matchedProduct.priceBDT;
+    const unitPrice = pre.priceToldBDT || matchedProduct?.priceBDT || 0;
     const created = createOrder({
       customerName: pre.customerName,
       customerPhone: pre.customerPhone,
@@ -1144,12 +1146,12 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       courierNote: pre.note,
       items: [
         {
-          productId: matchedProduct.id,
+          productId: matchedProduct?.id || pre.linkedProductId || 'custom',
           productName: pre.productTitle,
-          variant: matchedProduct.variants[0] || 'Standard',
+          variant: matchedProduct?.variants?.[0] || 'Standard',
           quantity: pre.quantity,
           unitPriceBDT: unitPrice,
-          image: matchedProduct.image,
+          image: matchedProduct?.image || '',
         },
       ],
     });
@@ -1187,9 +1189,92 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setState((prev) => ({
       ...prev,
       products: prev.products.filter((p) => p.id !== id),
+      restockListIds: prev.restockListIds.filter((rid) => rid !== id),
     }));
     showToast(`Product removed from catalog.`);
   }, [showToast]);
+
+  const clearAllProducts = useCallback((): boolean => {
+    let blocked = false;
+    setState((prev) => {
+      const op =
+        prev.moderators.find((m) => m.id === prev.activeOperatorId) || prev.moderators[0];
+      if (!op || op.role !== 'Lead Moderator') {
+        blocked = true;
+        return prev;
+      }
+      return {
+        ...prev,
+        products: [],
+        restockListIds: [],
+      };
+    });
+    if (blocked) {
+      showToast('⛔ শুধুমাত্র Admin সম্পূর্ণ Product Catalog ক্লিয়ার করতে পারবেন।');
+      return false;
+    }
+    showToast('সকল ডেমো প্রোডাক্ট রিমুভ করা হয়েছে। এখন আপনার আসল প্রোডাক্ট এন্ট্রি করুন।');
+    return true;
+  }, [showToast]);
+
+  const zeroStockAndClearEntries = useCallback(
+    (clearProductsToo = false): boolean => {
+      let blocked = false;
+      setState((prev) => {
+        const op =
+          prev.moderators.find((m) => m.id === prev.activeOperatorId) || prev.moderators[0];
+        if (!op || op.role !== 'Lead Moderator') {
+          blocked = true;
+          return prev;
+        }
+        return {
+          ...prev,
+          freshEntryZeroCleanedV1: true,
+          products: clearProductsToo
+            ? []
+            : prev.products.map((p) => ({ ...p, stock: 0, inStock: false })),
+          orders: [],
+          deletedOrders: [],
+          preOrders: [],
+          restockListIds: [],
+          stockMovements: [],
+          supplyRecords: [],
+          supplyPaymentRecords: [],
+          inbox: [],
+          smsLogs: [],
+          trackingLogs: [],
+          visitorSessions: [],
+          landingPages: prev.landingPages.map((lp) => ({
+            ...lp,
+            views: 0,
+            ordersCount: 0,
+          })),
+          trackingSettings: {
+            ...prev.trackingSettings,
+            adSpendByCampaign: {},
+          },
+          moderators: prev.moderators.map((m) => ({
+            ...m,
+            repliesToday: 0,
+            openChats: 0,
+            avgReplyMinutes: 0,
+            hourlyActivity: Array(24).fill(0),
+          })),
+        };
+      });
+      if (blocked) {
+        showToast('⛔ শুধুমাত্র Admin স্টক জিরো ও এন্ট্রি ডাটা ক্লিয়ার করতে পারবেন।');
+        return false;
+      }
+      showToast(
+        clearProductsToo
+          ? 'সব প্রোডাক্ট, স্টক, লেজার ও এন্ট্রি ডাটা ক্লিয়ার করা হয়েছে।'
+          : 'স্টক, Stock In/Out Ledger এবং সব এন্ট্রি ডাটা জিরো/রিমুভ করা হয়েছে।'
+      );
+      return true;
+    },
+    [showToast]
+  );
 
   const updateProductProfitCost = useCallback((productId: string, costPriceBDT: number) => {
     setState((prev) => ({
@@ -1663,6 +1748,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addProduct,
         updateProduct,
         deleteProduct,
+        clearAllProducts,
+        zeroStockAndClearEntries,
         updateProductProfitCost,
         toggleRestockList,
         recordStockMovement,

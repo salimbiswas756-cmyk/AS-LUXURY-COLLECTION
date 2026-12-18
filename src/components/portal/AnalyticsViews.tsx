@@ -2654,10 +2654,25 @@ export const StockReportView: React.FC = () => {
                     .reduce((ss, ii) => ss + ii.quantity, 0),
                 0
               );
-              const daily = Math.max(0.1, soldUnits / 30);
-              const daysLeft = Math.round(p.stock / daily);
+              const rawDaily = soldUnits / 30;
+              const daily = Math.max(0.1, rawDaily);
+              const daysLeft = p.stock <= 0 ? 0 : Math.round(p.stock / daily);
               const barColor =
-                daysLeft < 7 ? 'bg-rose-500' : daysLeft < 15 ? 'bg-amber-500' : 'bg-emerald-500';
+                daysLeft <= 0
+                  ? 'bg-slate-300 dark:bg-slate-700'
+                  : daysLeft < 7
+                  ? 'bg-rose-500'
+                  : daysLeft < 15
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500';
+              const daysTextColor =
+                daysLeft <= 0
+                  ? 'text-rose-600'
+                  : daysLeft < 7
+                  ? 'text-rose-600'
+                  : daysLeft < 15
+                  ? 'text-amber-600'
+                  : 'text-emerald-600';
               const inList = state.restockListIds.includes(p.id);
               return (
                 <tr key={p.id}>
@@ -2666,15 +2681,20 @@ export const StockReportView: React.FC = () => {
                     <p className="text-[11px] font-mono text-slate-400">{p.sku}</p>
                   </td>
                   <td className="py-3.5 font-bold tabular-nums">{p.stock} pcs</td>
-                  <td className="py-3.5 tabular-nums">{daily.toFixed(1)}/day</td>
+                  <td className="py-3.5 tabular-nums">{rawDaily.toFixed(1)}/day</td>
                   <td className="py-3.5 w-44">
-                    <p className="text-[11px] font-bold text-emerald-600 tabular-nums mb-1">
+                    <p className={`text-[11px] font-bold tabular-nums mb-1 ${daysTextColor}`}>
                       {daysLeft.toLocaleString()} days left
                     </p>
                     <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       <div
                         className={`h-full ${barColor} rounded-full`}
-                        style={{ width: `${Math.min(100, Math.max(15, (daysLeft / 365) * 100))}%` }}
+                        style={{
+                          width:
+                            daysLeft <= 0
+                              ? '0%'
+                              : `${Math.min(100, Math.max(12, (daysLeft / 365) * 100))}%`,
+                        }}
                       />
                     </div>
                   </td>

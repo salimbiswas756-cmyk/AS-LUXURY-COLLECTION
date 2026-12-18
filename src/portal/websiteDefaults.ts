@@ -544,12 +544,7 @@ export const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
   cookieConsentText:
     'We use essential cookies and privacy-safe measurement pixels to improve shopping recommendations and verify order conversions.',
   anonymizeIp: true,
-  adSpendByCampaign: {
-    luxury_winter_2026: 18000,
-    atelier_launch_2026: 22000,
-    tote_quickshop_bd: 14500,
-    watch_reel_promo: 16000,
-  },
+  adSpendByCampaign: {},
 };
 
 export const DEFAULT_CUSTOM_DOMAINS: CustomDomainRecord[] = [
@@ -779,9 +774,9 @@ export const DEFAULT_CATEGORY_LANDING_PAGES: LandingPage[] = [
     wholesaleMinQty: 5,
     wholesaleDiscountPercent: 20,
     utmCampaign: 'blazer_luxury_bd',
-    updatedAt: 'Updated yesterday',
-    views: 1420,
-    ordersCount: 14,
+    updatedAt: 'Active',
+    views: 0,
+    ordersCount: 0,
   }),
   normalizeLandingPage({
     id: 'lp-2',
@@ -806,9 +801,9 @@ export const DEFAULT_CATEGORY_LANDING_PAGES: LandingPage[] = [
     wholesaleMinQty: 6,
     wholesaleDiscountPercent: 18,
     utmCampaign: 'panjabi_festive_2026',
-    updatedAt: 'Updated 2 days ago',
-    views: 890,
-    ordersCount: 9,
+    updatedAt: 'Active',
+    views: 0,
+    ordersCount: 0,
   }),
   normalizeLandingPage({
     id: 'lp-3-suit',
@@ -834,8 +829,8 @@ export const DEFAULT_CATEGORY_LANDING_PAGES: LandingPage[] = [
     wholesaleDiscountPercent: 22,
     utmCampaign: 'royal_suit_2026',
     updatedAt: 'Active Campaign',
-    views: 640,
-    ordersCount: 7,
+    views: 0,
+    ordersCount: 0,
   }),
   normalizeLandingPage({
     id: 'lp-4-premium-fashion',
@@ -861,8 +856,8 @@ export const DEFAULT_CATEGORY_LANDING_PAGES: LandingPage[] = [
     wholesaleDiscountPercent: 20,
     utmCampaign: 'premium_fashion_drop',
     updatedAt: 'Active Campaign',
-    views: 510,
-    ordersCount: 5,
+    views: 0,
+    ordersCount: 0,
   }),
   normalizeLandingPage({
     id: 'lp-5-accessories',
@@ -888,8 +883,8 @@ export const DEFAULT_CATEGORY_LANDING_PAGES: LandingPage[] = [
     wholesaleDiscountPercent: 25,
     utmCampaign: 'accessories_collection_bd',
     updatedAt: 'Active Campaign',
-    views: 320,
-    ordersCount: 3,
+    views: 0,
+    ordersCount: 0,
   }),
 ];
 
@@ -1042,19 +1037,51 @@ export function normalizePortalState(
     ? raw.orders
     : fallback.orders;
 
+  const needsFreshZeroCleanup = !raw.freshEntryZeroCleanedV1;
+  const zeroedProducts = needsFreshZeroCleanup
+    ? resolvedProducts.map((p) => ({ ...p, stock: 0, inStock: false }))
+    : resolvedProducts;
+  const finalLandingPages = needsFreshZeroCleanup
+    ? resolvedLandingPages.map((lp) => ({ ...lp, views: 0, ordersCount: 0 }))
+    : resolvedLandingPages;
+  const baseModerators = Array.isArray(raw.moderators) && raw.moderators.length > 0
+    ? raw.moderators
+    : fallback.moderators;
+  const finalModerators = needsFreshZeroCleanup
+    ? baseModerators.map((m) => ({
+        ...m,
+        repliesToday: 0,
+        openChats: 0,
+        avgReplyMinutes: 0,
+        hourlyActivity: Array(24).fill(0),
+      }))
+    : baseModerators;
+
   return {
     ...fallback,
     ...raw,
     catalogCleanedV3: true,
-    products: resolvedProducts,
+    freshEntryZeroCleanedV1: true,
+    products: zeroedProducts,
     categories: resolvedCategories,
-    orders: resolvedOrders,
-    restockListIds: needsCatalogReset
-      ? fallback.restockListIds
+    orders: needsFreshZeroCleanup ? [] : resolvedOrders,
+    deletedOrders: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.deletedOrders)
+      ? raw.deletedOrders
+      : fallback.deletedOrders || [],
+    preOrders: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.preOrders)
+      ? raw.preOrders
+      : fallback.preOrders,
+    restockListIds: needsFreshZeroCleanup
+      ? []
       : Array.isArray(raw.restockListIds)
       ? raw.restockListIds
       : fallback.restockListIds,
-    stockMovements: resolvedStockMovements,
+    stockMovements: needsFreshZeroCleanup ? [] : resolvedStockMovements,
+    moderators: finalModerators,
     websiteSettings: {
       ...fallback.websiteSettings,
       ...(raw.websiteSettings || {}),
@@ -1098,21 +1125,40 @@ export function normalizePortalState(
           : raw.websiteSettings?.heroSubtitle || fallback.websiteSettings.heroSubtitle,
     },
     activeOperatorId: raw.activeOperatorId || fallback.moderators[0]?.id || 'mod-hridoy',
-    supplyRecords: Array.isArray(raw.supplyRecords)
+    supplyRecords: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.supplyRecords)
       ? raw.supplyRecords
       : fallback.supplyRecords || [],
-    supplyPaymentRecords: Array.isArray(raw.supplyPaymentRecords)
+    supplyPaymentRecords: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.supplyPaymentRecords)
       ? raw.supplyPaymentRecords
       : fallback.supplyPaymentRecords || [],
-    deletedOrders: Array.isArray(raw.deletedOrders)
-      ? raw.deletedOrders
-      : fallback.deletedOrders || [],
-    landingPages: resolvedLandingPages,
-    trackingLogs: Array.isArray(raw.trackingLogs) ? raw.trackingLogs : fallback.trackingLogs || [],
-    visitorSessions: Array.isArray(raw.visitorSessions)
+    inbox: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.inbox)
+      ? raw.inbox
+      : fallback.inbox,
+    smsLogs: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.smsLogs)
+      ? raw.smsLogs
+      : fallback.smsLogs,
+    landingPages: finalLandingPages,
+    trackingLogs: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.trackingLogs)
+      ? raw.trackingLogs
+      : fallback.trackingLogs || [],
+    visitorSessions: needsFreshZeroCleanup
+      ? []
+      : Array.isArray(raw.visitorSessions)
       ? raw.visitorSessions
       : fallback.visitorSessions || [],
-    trackingSettings: mergedTracking,
+    trackingSettings: needsFreshZeroCleanup
+      ? { ...mergedTracking, adSpendByCampaign: {} }
+      : mergedTracking,
     shopSettings: {
       ...fallback.shopSettings,
       ...(raw.shopSettings || {}),

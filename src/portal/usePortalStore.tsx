@@ -19,6 +19,8 @@ import {
   ShopSettings,
   StockMovement,
   StockMovementType,
+  SupplyPaymentRecord,
+  SupplyRecord,
   TrackingEventLog,
   TrackingSettings,
   VisitorSessionRecord,
@@ -140,6 +142,16 @@ interface PortalContextValue {
   clearTrackingLogs: () => void;
   recordVisitorSession: (session: Omit<VisitorSessionRecord, 'id' | 'createdAt'>) => void;
   sendInboxReply: (convId: string, text: string) => void;
+  // Supply & Fabric Ledger
+  addSupplyRecord: (record: Omit<SupplyRecord, 'id' | 'createdAt' | 'updatedAt'>) => SupplyRecord;
+  updateSupplyRecord: (record: SupplyRecord) => void;
+  deleteSupplyRecord: (id: string) => void;
+  // Supply Payment Ledger
+  addSupplyPaymentRecord: (
+    record: Omit<SupplyPaymentRecord, 'id' | 'createdAt' | 'updatedAt'>
+  ) => SupplyPaymentRecord;
+  updateSupplyPaymentRecord: (record: SupplyPaymentRecord) => void;
+  deleteSupplyPaymentRecord: (id: string) => void;
   resetDemoData: () => void;
 }
 
@@ -1397,6 +1409,102 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
   }, []);
 
+  const addSupplyRecord = useCallback(
+    (payload: Omit<SupplyRecord, 'id' | 'createdAt' | 'updatedAt'>): SupplyRecord => {
+      const now = new Date().toISOString();
+      const created: SupplyRecord = {
+        ...payload,
+        id: `sup-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        supplyRecords: [created, ...(prev.supplyRecords || [])],
+      }));
+      showToast(`নতুন সাপ্লাই এন্ট্রি সংরক্ষণ হয়েছে (${created.supplierName})।`);
+      return created;
+    },
+    [showToast]
+  );
+
+  const updateSupplyRecord = useCallback(
+    (record: SupplyRecord) => {
+      const updated: SupplyRecord = {
+        ...record,
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        supplyRecords: (prev.supplyRecords || []).map((item) =>
+          item.id === record.id ? updated : item
+        ),
+      }));
+      showToast(`সাপ্লাই হিসাব আপডেট হয়েছে (${record.supplierName})।`);
+    },
+    [showToast]
+  );
+
+  const deleteSupplyRecord = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        supplyRecords: (prev.supplyRecords || []).filter((item) => item.id !== id),
+      }));
+      showToast('কাপড় সাপ্লাই এন্ট্রি ডিলিট করা হয়েছে।');
+    },
+    [showToast]
+  );
+
+  const addSupplyPaymentRecord = useCallback(
+    (
+      payload: Omit<SupplyPaymentRecord, 'id' | 'createdAt' | 'updatedAt'>
+    ): SupplyPaymentRecord => {
+      const now = new Date().toISOString();
+      const created: SupplyPaymentRecord = {
+        ...payload,
+        id: `spay-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        supplyPaymentRecords: [created, ...(prev.supplyPaymentRecords || [])],
+      }));
+      showToast(`সাপ্লাই পেমেন্ট এন্ট্রি সেভ হয়েছে (${created.supplierName})।`);
+      return created;
+    },
+    [showToast]
+  );
+
+  const updateSupplyPaymentRecord = useCallback(
+    (record: SupplyPaymentRecord) => {
+      const updated: SupplyPaymentRecord = {
+        ...record,
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        supplyPaymentRecords: (prev.supplyPaymentRecords || []).map((item) =>
+          item.id === record.id ? updated : item
+        ),
+      }));
+      showToast(`সাপ্লাই পেমেন্ট হিসাব আপডেট হয়েছে (${record.supplierName})।`);
+    },
+    [showToast]
+  );
+
+  const deleteSupplyPaymentRecord = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        supplyPaymentRecords: (prev.supplyPaymentRecords || []).filter((item) => item.id !== id),
+      }));
+      showToast('সাপ্লাই পেমেন্ট এন্ট্রি ডিলিট করা হয়েছে।');
+    },
+    [showToast]
+  );
+
   const resetDemoData = useCallback(() => {
     setState(INITIAL_PORTAL_STATE);
     localStorage.removeItem(STORAGE_KEY);
@@ -1455,6 +1563,12 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearTrackingLogs,
         recordVisitorSession,
         sendInboxReply,
+        addSupplyRecord,
+        updateSupplyRecord,
+        deleteSupplyRecord,
+        addSupplyPaymentRecord,
+        updateSupplyPaymentRecord,
+        deleteSupplyPaymentRecord,
         resetDemoData,
       }}
     >

@@ -15,6 +15,7 @@ export type PortalPageId =
   | 'export-orders'
   | 'order-settings'
   | 'products'
+  | 'supply'
   | 'analytics-overview'
   | 'sales-report'
   | 'sales-trend'
@@ -634,6 +635,54 @@ export interface ShopSettings {
   };
 }
 
+export interface SupplyPaymentEntry {
+  id: string;
+  date: string;
+  amountBDT: number;
+  receivedPiecesAdded?: number;
+  note?: string;
+}
+
+export interface SupplyRecord {
+  id: string;
+  issueDate: string;
+  supplierName: string;
+  supplierPhone?: string;
+  fabricName?: string;
+  dressName?: string;
+  fabricYards: number;
+  yardsPerPiece: number;
+  expectedPieces: number;
+  size: string;
+  color: string;
+  note: string;
+  paymentDate: string;
+  receivedPieces: number;
+  ratePerPieceBDT: number;
+  totalBillBDT: number;
+  paidAmountBDT: number;
+  paymentLogs?: SupplyPaymentEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplyPaymentRecord {
+  id: string;
+  paymentDate: string;
+  supplierName: string;
+  supplierPhone?: string;
+  dressName?: string;
+  receivedPieces: number;
+  ratePerPieceBDT: number;
+  totalBillBDT: number;
+  paidAmountBDT: number;
+  note: string;
+  linkedSupplyId?: string;
+  paymentLogs?: SupplyPaymentEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface PortalState {
   catalogCleanedV3?: boolean;
   products: PortalProduct[];
@@ -642,6 +691,8 @@ export interface PortalState {
   brands: BrandRecord[];
   orders: PortalOrder[];
   preOrders: PreOrder[];
+  supplyRecords?: SupplyRecord[];
+  supplyPaymentRecords?: SupplyPaymentRecord[];
   moderators: Moderator[];
   activeOperatorId?: string;
   couriers: CourierIntegration[];

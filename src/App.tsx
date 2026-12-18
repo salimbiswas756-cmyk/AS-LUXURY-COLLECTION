@@ -67,6 +67,7 @@ import {
   ReturnOrdersView,
 } from './components/portal/OrdersViews';
 import { ProductsListView } from './components/portal/ProductsViews';
+import { SupplyView } from './components/portal/SupplyView';
 import {
   AreaMapView,
   CourierReportView,
@@ -2122,6 +2123,8 @@ const PortalShell: React.FC = () => {
         return <OrderSettingsView />;
       case 'products':
         return <ProductsListView />;
+      case 'supply':
+        return <SupplyView />;
       case 'analytics-overview':
         return <OverviewAnalyticsView />;
       case 'sales-report':

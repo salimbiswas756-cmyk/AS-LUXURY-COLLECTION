@@ -1,5 +1,12 @@
 import { PRODUCTS } from '../data/products';
-import { PortalProduct, PortalState, PortalOrder, BangladeshDivision } from './types';
+import {
+  PortalProduct,
+  PortalState,
+  PortalOrder,
+  BangladeshDivision,
+  SupplyRecord,
+  SupplyPaymentRecord,
+} from './types';
 import {
   BANGLADESH_DISTRICTS,
   detectLocationFromBdCatalog,
@@ -21,6 +28,172 @@ function daysAgoIso(days: number, hoursOffset = 0): string {
   d.setHours(d.getHours() - hoursOffset);
   return d.toISOString();
 }
+
+function daysAgoDate(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+export const DEFAULT_SUPPLY_RECORDS: SupplyRecord[] = [
+  {
+    id: 'sup-seed-1',
+    issueDate: daysAgoDate(7),
+    supplierName: 'মাস্টার রহিম (Jatrabari Workshop)',
+    supplierPhone: '01712345678',
+    fabricName: 'Italian Wool Blend',
+    dressName: 'ব্লেজার (Blazer)',
+    fabricYards: 30,
+    yardsPerPiece: 1.5,
+    expectedPieces: 20,
+    size: '38, 40, 42, 44',
+    color: 'Navy Blue & Jet Black',
+    note: '৩০ গজ কাপড়ে ১.৫ গজ ধরে ২০ পিস ফুল লাইনিং ব্লেজার তৈরি ও ফিনিশিং সম্পন্ন।',
+    paymentDate: daysAgoDate(2),
+    receivedPieces: 20,
+    ratePerPieceBDT: 450,
+    totalBillBDT: 9000,
+    paidAmountBDT: 9000,
+    paymentLogs: [
+      {
+        id: 'sp-log-1',
+        date: daysAgoDate(2),
+        amountBDT: 9000,
+        receivedPiecesAdded: 20,
+        note: '২০ পিস ব্লেজার বুঝে নিয়ে সম্পূর্ণ বিল পরিশোধ',
+      },
+    ],
+    createdAt: daysAgoIso(7),
+    updatedAt: daysAgoIso(2),
+  },
+  {
+    id: 'sup-seed-2',
+    issueDate: daysAgoDate(4),
+    supplierName: 'করিম টেইলার্স',
+    supplierPhone: '01822334455',
+    fabricName: 'Premium Cotton-Silk',
+    dressName: 'পাঞ্জাবি সেট (Panjabi Set)',
+    fabricYards: 22.5,
+    yardsPerPiece: 1.5,
+    expectedPieces: 15,
+    size: '40, 42, 44',
+    color: 'Ivory Gold',
+    note: '১৫ পিসের কাপড় দেওয়া হয়েছে; ১০ পিস রেডি হয়ে এসেছে, বাকি ৫ পিস কাল বিকেলে দেবে।',
+    paymentDate: daysAgoDate(1),
+    receivedPieces: 10,
+    ratePerPieceBDT: 420,
+    totalBillBDT: 4200,
+    paidAmountBDT: 2500,
+    paymentLogs: [
+      {
+        id: 'sp-log-2',
+        date: daysAgoDate(1),
+        amountBDT: 2500,
+        receivedPiecesAdded: 10,
+        note: '১০ পিস রিসিভ ও আংশিক ২,৫০০ টাকা পেমেন্ট',
+      },
+    ],
+    createdAt: daysAgoIso(4),
+    updatedAt: daysAgoIso(1),
+  },
+  {
+    id: 'sup-seed-3',
+    issueDate: daysAgoDate(1),
+    supplierName: 'সেলিম মাস্টার',
+    supplierPhone: '01933445566',
+    fabricName: 'Royal Jacquard Velvet',
+    dressName: 'প্রিন্স কোট (Prince Coat)',
+    fabricYards: 15,
+    yardsPerPiece: 1.5,
+    expectedPieces: 10,
+    size: '36, 38, 40',
+    color: 'Emerald Green',
+    note: 'গোল্ডেন বাটনসহ ১০ পিস প্রিন্স কোট কাটিং চলছে।',
+    paymentDate: '',
+    receivedPieces: 0,
+    ratePerPieceBDT: 500,
+    totalBillBDT: 0,
+    paidAmountBDT: 0,
+    paymentLogs: [],
+    createdAt: daysAgoIso(1),
+    updatedAt: daysAgoIso(1),
+  },
+];
+
+export const DEFAULT_SUPPLY_PAYMENTS: SupplyPaymentRecord[] = [
+  {
+    id: 'spay-seed-1',
+    paymentDate: daysAgoDate(2),
+    supplierName: 'মাস্টার রহিম (Jatrabari Workshop)',
+    supplierPhone: '01712345678',
+    dressName: 'ব্লেজার (Blazer)',
+    receivedPieces: 20,
+    ratePerPieceBDT: 450,
+    totalBillBDT: 9000,
+    paidAmountBDT: 9000,
+    note: '২০ পিস ব্লেজার বুঝে নিয়ে সম্পূর্ণ বিল পরিশোধ',
+    linkedSupplyId: 'sup-seed-1',
+    paymentLogs: [
+      {
+        id: 'spay-log-1',
+        date: daysAgoDate(2),
+        amountBDT: 9000,
+        receivedPiecesAdded: 20,
+        note: 'পূর্ণ বিল পরিশোধ (নগদ)',
+      },
+    ],
+    createdAt: daysAgoIso(2),
+    updatedAt: daysAgoIso(2),
+  },
+  {
+    id: 'spay-seed-2',
+    paymentDate: daysAgoDate(1),
+    supplierName: 'করিম টেইলার্স',
+    supplierPhone: '01822334455',
+    dressName: 'পাঞ্জাবি সেট (Panjabi Set)',
+    receivedPieces: 10,
+    ratePerPieceBDT: 420,
+    totalBillBDT: 4200,
+    paidAmountBDT: 2500,
+    note: '১০ পিস রিসিভ ও ২,৫০০ টাকা পরিশোধ, বাকি ১,৭০০ টাকা',
+    linkedSupplyId: 'sup-seed-2',
+    paymentLogs: [
+      {
+        id: 'spay-log-2',
+        date: daysAgoDate(1),
+        amountBDT: 2500,
+        receivedPiecesAdded: 10,
+        note: 'বিকাশ পেমেন্ট',
+      },
+    ],
+    createdAt: daysAgoIso(1),
+    updatedAt: daysAgoIso(1),
+  },
+  {
+    id: 'spay-seed-3',
+    paymentDate: daysAgoDate(0),
+    supplierName: 'সেলিম মাস্টার',
+    supplierPhone: '01933445566',
+    dressName: 'প্রিন্স কোট (Prince Coat)',
+    receivedPieces: 6,
+    ratePerPieceBDT: 500,
+    totalBillBDT: 3000,
+    paidAmountBDT: 1500,
+    note: '৬ পিস রিসিভ হয়েছে, ১,৫০০ টাকা অগ্রিম দেওয়া হয়েছে',
+    linkedSupplyId: 'sup-seed-3',
+    paymentLogs: [
+      {
+        id: 'spay-log-3',
+        date: daysAgoDate(0),
+        amountBDT: 1500,
+        receivedPiecesAdded: 6,
+        note: 'অ্যাডভান্স পেমেন্ট',
+      },
+    ],
+    createdAt: daysAgoIso(0),
+    updatedAt: daysAgoIso(0),
+  },
+];
 
 export const INITIAL_PRODUCTS: PortalProduct[] = [
   {
@@ -1205,6 +1378,8 @@ export const INITIAL_PORTAL_STATE: PortalState = {
       onDelivered: true,
     },
   },
+  supplyRecords: DEFAULT_SUPPLY_RECORDS,
+  supplyPaymentRecords: DEFAULT_SUPPLY_PAYMENTS,
   productTypeLabels: {
     singular: 'Category',
     plural: 'Categories',

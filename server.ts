@@ -963,6 +963,23 @@ async function startServer() {
     });
   });
 
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const host = req.get('host') || 'asluxury.royaltextilebd.com';
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    res.type('text/plain').send(
+      `User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${proto}://${host}/sitemap.xml\n`
+    );
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const host = req.get('host') || 'asluxury.royaltextilebd.com';
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    const base = `${proto}://${host}`;
+    res.type('application/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n  <url><loc>${base}/lp/blazer</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n</urlset>\n`
+    );
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

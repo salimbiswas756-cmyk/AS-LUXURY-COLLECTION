@@ -52,6 +52,7 @@ import {
   Database,
   Download,
   Send,
+  Scissors,
 } from 'lucide-react';
 import { Moderator, PortalPageId } from '../../portal/types';
 import { usePortalStore } from '../../portal/usePortalStore';
@@ -129,6 +130,14 @@ const NAV_ITEMS: NavGroup[] = [
     label: 'Manage Products',
     icon: <ShoppingBag className="w-[18px] h-[18px]" />,
     pageId: 'products',
+    section: 'main',
+    permissionKey: 'products',
+  },
+  {
+    id: 'supply',
+    label: 'Supply',
+    icon: <Scissors className="w-[18px] h-[18px]" />,
+    pageId: 'supply',
     section: 'main',
     permissionKey: 'products',
   },

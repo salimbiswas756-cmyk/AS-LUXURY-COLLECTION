@@ -1098,6 +1098,12 @@ export function normalizePortalState(
           : raw.websiteSettings?.heroSubtitle || fallback.websiteSettings.heroSubtitle,
     },
     activeOperatorId: raw.activeOperatorId || fallback.moderators[0]?.id || 'mod-hridoy',
+    supplyRecords: Array.isArray(raw.supplyRecords)
+      ? raw.supplyRecords
+      : fallback.supplyRecords || [],
+    supplyPaymentRecords: Array.isArray(raw.supplyPaymentRecords)
+      ? raw.supplyPaymentRecords
+      : fallback.supplyPaymentRecords || [],
     landingPages: resolvedLandingPages,
     trackingLogs: Array.isArray(raw.trackingLogs) ? raw.trackingLogs : fallback.trackingLogs || [],
     visitorSessions: Array.isArray(raw.visitorSessions)

@@ -966,9 +966,12 @@ async function startServer() {
   app.get('/robots.txt', (req: Request, res: Response) => {
     const host = req.get('host') || 'asluxury.royaltextilebd.com';
     const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
-    res.type('text/plain').send(
-      `User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${proto}://${host}/sitemap.xml\n`
-    );
+    res
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .type('text/plain; charset=utf-8')
+      .send(
+        `User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${proto}://${host}/sitemap.xml\n`
+      );
   });
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {
@@ -989,9 +992,12 @@ async function startServer() {
           `  <url><loc>${base}${p.path}</loc><changefreq>${p.freq}</changefreq><priority>${p.priority}</priority></url>`
       )
       .join('\n');
-    res.type('application/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
-    );
+    res
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .type('application/xml; charset=utf-8')
+      .send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
+      );
   });
 
   app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {

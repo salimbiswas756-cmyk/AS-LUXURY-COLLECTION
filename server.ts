@@ -975,9 +975,43 @@ async function startServer() {
     const host = req.get('host') || 'asluxury.royaltextilebd.com';
     const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
     const base = `${proto}://${host}`;
+    const pages = [
+      { path: '/', freq: 'daily', priority: '1.0' },
+      { path: '/lp/blazer', freq: 'weekly', priority: '0.9' },
+      { path: '/lp/panjabi-set', freq: 'weekly', priority: '0.9' },
+      { path: '/lp/royal-suit', freq: 'weekly', priority: '0.9' },
+      { path: '/lp/premium-fashion', freq: 'weekly', priority: '0.8' },
+      { path: '/lp/accessories', freq: 'weekly', priority: '0.8' },
+    ];
+    const urls = pages
+      .map(
+        (p) =>
+          `  <url><loc>${base}${p.path}</loc><changefreq>${p.freq}</changefreq><priority>${p.priority}</priority></url>`
+      )
+      .join('\n');
     res.type('application/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n  <url><loc>${base}/lp/blazer</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n</urlset>\n`
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
     );
+  });
+
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const pkg =
+      (process.env.ANDROID_APP_PACKAGE || '').trim() ||
+      'com.royaltextilebd.asluxury.twa';
+    const fp = (process.env.ANDROID_SHA256_FINGERPRINT || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    res.type('application/json').json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: pkg,
+          sha256_cert_fingerprints: fp,
+        },
+      },
+    ]);
   });
 
   if (!IS_PROD) {
@@ -989,7 +1023,15 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

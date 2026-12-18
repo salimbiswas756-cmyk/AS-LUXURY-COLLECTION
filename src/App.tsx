@@ -34,6 +34,7 @@ import { PolicyContentRenderer } from './components/portal/WebsitePolicyManagerV
 import { LiveLandingPageView } from './components/portal/LiveLandingPageView';
 import { SocialIconGlyph } from './components/portal/SocialIconGlyph';
 import { SmartVideoPlayer } from './components/SmartVideoPlayer';
+import { OfflineIndicator } from './components/PWAInstallBanner';
 import {
   AdLaunchModal,
   AdLaunchTarget,
@@ -2230,6 +2231,7 @@ export default function App() {
   return (
     <PortalProvider>
       <PortalShell />
+      <OfflineIndicator />
     </PortalProvider>
   );
 }

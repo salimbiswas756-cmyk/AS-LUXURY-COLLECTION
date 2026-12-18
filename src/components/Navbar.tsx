@@ -14,6 +14,7 @@ import {
 import { Currency, ProductCategory } from '../types';
 import { SocialLinkItem } from '../portal/types';
 import { SocialIconGlyph } from './portal/SocialIconGlyph';
+import { PWAInstallButton } from './PWAInstallBanner';
 
 interface NavbarProps {
   cartCount: number;
@@ -171,6 +172,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Clean Action Buttons (Track Order, Dashboard, Wishlist, Cart, More) */}
         <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+          <PWAInstallButton variant="navbar" />
+
           <button
             type="button"
             onClick={onOpenOrders}
@@ -298,6 +301,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span>Run Facebook / TikTok Ads</span>
                   </button>
                 )}
+
+                <PWAInstallButton variant="menu" />
 
                 {headerSocials.length > 0 && (
                   <div className="pt-1 border-t border-slate-100 flex items-center gap-2">

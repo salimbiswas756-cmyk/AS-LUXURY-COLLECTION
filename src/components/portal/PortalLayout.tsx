@@ -58,6 +58,7 @@ import {
 import { Moderator, PortalPageId } from '../../portal/types';
 import { usePortalStore } from '../../portal/usePortalStore';
 import { downloadAdminAllDocumentsExcel } from '../../utils/adminExcelExport';
+import { PWAInstallButton } from '../PWAInstallBanner';
 import {
   DAILY_SCHEDULE_EVENT,
   DailyExcelSchedule,
@@ -597,6 +598,8 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
               <Play className="w-4 h-4 fill-current ml-0.5" />
               <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500" />
             </button>
+
+            <PWAInstallButton variant="portal" />
 
             <button
               type="button"

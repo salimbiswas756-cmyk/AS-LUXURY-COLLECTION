@@ -53,6 +53,7 @@ import {
   Download,
   Send,
   Scissors,
+  Trash2,
 } from 'lucide-react';
 import { Moderator, PortalPageId } from '../../portal/types';
 import { usePortalStore } from '../../portal/usePortalStore';
@@ -121,6 +122,7 @@ const NAV_ITEMS: NavGroup[] = [
       { id: 'orders', label: 'Orders', icon: <ClipboardList className="w-4 h-4" /> },
       { id: 'pre-orders', label: 'Pre-orders', icon: <Clock className="w-4 h-4" /> },
       { id: 'return-orders', label: 'Return Orders', icon: <RotateCcw className="w-4 h-4" /> },
+      { id: 'recycle-bin', label: 'Recycle Bin', icon: <Trash2 className="w-4 h-4" /> },
       { id: 'export-orders', label: 'Export Orders', icon: <FileSpreadsheet className="w-4 h-4" /> },
       { id: 'order-settings', label: 'Order Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
     ],
@@ -346,6 +348,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   const unreadInboxCount = state.inbox.filter((m) => m.unread).length;
   const placedOrdersCount = state.orders.filter((o) => o.status === 'placed').length;
   const heldOrdersCount = state.orders.filter((o) => o.status === 'hold').length;
+  const deletedOrdersCount = (state.deletedOrders || []).length;
   const totalNotifications = unreadInboxCount + (placedOrdersCount > 0 ? 1 : 0);
   const breadcrumb = getBreadcrumb(activePage, 'AS LUXURY');
 
@@ -440,6 +443,11 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                       {child.icon}
                     </span>
                     <span className="truncate">{child.label}</span>
+                    {child.id === 'recycle-bin' && deletedOrdersCount > 0 && (
+                      <span className="ml-auto px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 tabular-nums">
+                        {deletedOrdersCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}

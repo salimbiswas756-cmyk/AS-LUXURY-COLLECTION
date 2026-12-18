@@ -64,6 +64,7 @@ import {
   OrdersListView,
   OrderSettingsView,
   PreOrdersView,
+  RecycleBinView,
   ReturnOrdersView,
 } from './components/portal/OrdersViews';
 import { ProductsListView } from './components/portal/ProductsViews';
@@ -2117,6 +2118,8 @@ const PortalShell: React.FC = () => {
         return <PreOrdersView />;
       case 'return-orders':
         return <ReturnOrdersView />;
+      case 'recycle-bin':
+        return <RecycleBinView onNavigate={handleNavigate} />;
       case 'export-orders':
         return <ExportOrdersView />;
       case 'order-settings':

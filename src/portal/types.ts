@@ -12,6 +12,7 @@ export type PortalPageId =
   | 'orders'
   | 'pre-orders'
   | 'return-orders'
+  | 'recycle-bin'
   | 'export-orders'
   | 'order-settings'
   | 'products'
@@ -683,6 +684,15 @@ export interface SupplyPaymentRecord {
   updatedAt: string;
 }
 
+export interface DeletedOrderRecord {
+  id: string;
+  order: PortalOrder;
+  deletedAt: string;
+  deletedBy: string;
+  deletedByRole: string;
+  deleteReason?: string;
+}
+
 export interface PortalState {
   catalogCleanedV3?: boolean;
   products: PortalProduct[];
@@ -690,6 +700,7 @@ export interface PortalState {
   productTypes: ProductType[];
   brands: BrandRecord[];
   orders: PortalOrder[];
+  deletedOrders?: DeletedOrderRecord[];
   preOrders: PreOrder[];
   supplyRecords?: SupplyRecord[];
   supplyPaymentRecords?: SupplyPaymentRecord[];

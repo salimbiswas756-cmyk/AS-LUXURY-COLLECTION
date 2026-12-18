@@ -1104,6 +1104,9 @@ export function normalizePortalState(
     supplyPaymentRecords: Array.isArray(raw.supplyPaymentRecords)
       ? raw.supplyPaymentRecords
       : fallback.supplyPaymentRecords || [],
+    deletedOrders: Array.isArray(raw.deletedOrders)
+      ? raw.deletedOrders
+      : fallback.deletedOrders || [],
     landingPages: resolvedLandingPages,
     trackingLogs: Array.isArray(raw.trackingLogs) ? raw.trackingLogs : fallback.trackingLogs || [],
     visitorSessions: Array.isArray(raw.visitorSessions)

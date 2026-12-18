@@ -1380,6 +1380,7 @@ export const INITIAL_PORTAL_STATE: PortalState = {
   },
   supplyRecords: DEFAULT_SUPPLY_RECORDS,
   supplyPaymentRecords: DEFAULT_SUPPLY_PAYMENTS,
+  deletedOrders: [],
   productTypeLabels: {
     singular: 'Category',
     plural: 'Categories',

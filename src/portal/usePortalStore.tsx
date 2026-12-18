@@ -5,6 +5,7 @@ import {
   CourierIntegration,
   CourierName,
   CourierStatus,
+  DeletedOrderRecord,
   DeliveryMethod,
   LandingPage,
   Moderator,
@@ -93,6 +94,9 @@ interface PortalContextValue {
     remark: string,
     addToStockNow?: boolean
   ) => void;
+  softDeleteOrders: (orderIds: string[], reason?: string) => boolean;
+  restoreDeletedOrders: (deletedIds: string[]) => boolean;
+  permanentlyDeleteFromRecycleBin: (deletedIds: string[]) => boolean;
   // Pre-orders
   addPreOrder: (preOrder: Omit<PreOrder, 'id' | 'createdAt' | 'status'>) => void;
   updatePreOrderStatus: (id: string, status: PreOrder['status']) => void;
@@ -915,6 +919,129 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [showToast]
   );
 
+  const softDeleteOrders = useCallback(
+    (orderIds: string[], reason?: string): boolean => {
+      if (orderIds.length === 0) return false;
+      let blocked = false;
+      let movedCount = 0;
+
+      setState((prev) => {
+        const op =
+          prev.moderators.find((m) => m.id === prev.activeOperatorId) ||
+          prev.moderators[0];
+        if (!op || op.role !== 'Lead Moderator') {
+          blocked = true;
+          return prev;
+        }
+        const idSet = new Set(orderIds);
+        const targets = prev.orders.filter((o) => idSet.has(o.id));
+        if (targets.length === 0) return prev;
+        movedCount = targets.length;
+        const nowIso = new Date().toISOString();
+        const archived: DeletedOrderRecord[] = targets.map((order) => ({
+          id: `del-${order.id}-${Date.now()}`,
+          order,
+          deletedAt: nowIso,
+          deletedBy: op.name,
+          deletedByRole: 'Admin (Lead Moderator)',
+          deleteReason: reason?.trim() || 'Deleted by Admin',
+        }));
+        return {
+          ...prev,
+          orders: prev.orders.filter((o) => !idSet.has(o.id)),
+          deletedOrders: [...archived, ...(prev.deletedOrders || [])],
+        };
+      });
+
+      if (blocked) {
+        showToast('⛔ শুধুমাত্র Admin অর্ডার ডিলিট করতে পারবেন — অন্য কোনো Staff ডিলিট করতে পারবেন না।');
+        return false;
+      }
+      if (movedCount > 0) {
+        showToast(`${movedCount}টি অর্ডার ডিলিট করে Recycle Bin-এ রাখা হয়েছে।`);
+      }
+      return true;
+    },
+    [showToast]
+  );
+
+  const restoreDeletedOrders = useCallback(
+    (deletedIds: string[]): boolean => {
+      if (deletedIds.length === 0) return false;
+      let blocked = false;
+      let restoredCount = 0;
+
+      setState((prev) => {
+        const op =
+          prev.moderators.find((m) => m.id === prev.activeOperatorId) ||
+          prev.moderators[0];
+        if (!op || op.role !== 'Lead Moderator') {
+          blocked = true;
+          return prev;
+        }
+        const delSet = new Set(deletedIds);
+        const currentBin = prev.deletedOrders || [];
+        const toRestore = currentBin.filter((d) => delSet.has(d.id));
+        if (toRestore.length === 0) return prev;
+        restoredCount = toRestore.length;
+        const existingOrderIds = new Set(prev.orders.map((o) => o.id));
+        const restoredOrders = toRestore
+          .map((d) => d.order)
+          .filter((o) => !existingOrderIds.has(o.id));
+        return {
+          ...prev,
+          orders: [...restoredOrders, ...prev.orders],
+          deletedOrders: currentBin.filter((d) => !delSet.has(d.id)),
+        };
+      });
+
+      if (blocked) {
+        showToast('⛔ শুধুমাত্র Admin Recycle Bin থেকে অর্ডার Restore করতে পারবেন।');
+        return false;
+      }
+      if (restoredCount > 0) {
+        showToast(`${restoredCount}টি অর্ডার Recycle Bin থেকে সফলভাবে Restore হয়েছে।`);
+      }
+      return true;
+    },
+    [showToast]
+  );
+
+  const permanentlyDeleteFromRecycleBin = useCallback(
+    (deletedIds: string[]): boolean => {
+      if (deletedIds.length === 0) return false;
+      let blocked = false;
+      let removedCount = 0;
+
+      setState((prev) => {
+        const op =
+          prev.moderators.find((m) => m.id === prev.activeOperatorId) ||
+          prev.moderators[0];
+        if (!op || op.role !== 'Lead Moderator') {
+          blocked = true;
+          return prev;
+        }
+        const delSet = new Set(deletedIds);
+        const currentBin = prev.deletedOrders || [];
+        removedCount = currentBin.filter((d) => delSet.has(d.id)).length;
+        return {
+          ...prev,
+          deletedOrders: currentBin.filter((d) => !delSet.has(d.id)),
+        };
+      });
+
+      if (blocked) {
+        showToast('⛔ শুধুমাত্র Admin Recycle Bin থেকে স্থায়ীভাবে ডিলিট করতে পারবেন।');
+        return false;
+      }
+      if (removedCount > 0) {
+        showToast(`${removedCount}টি অর্ডার Recycle Bin থেকে স্থায়ীভাবে মুছে ফেলা হয়েছে।`);
+      }
+      return true;
+    },
+    [showToast]
+  );
+
   const recordStockMovement = useCallback(
     (payload: {
       productId: string;
@@ -1527,6 +1654,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateOrderTrackingDetails,
         acceptReturnOrder,
         markOrderReturnedWithRemark,
+        softDeleteOrders,
+        restoreDeletedOrders,
+        permanentlyDeleteFromRecycleBin,
         addPreOrder,
         updatePreOrderStatus,
         convertPreOrderToOrder,

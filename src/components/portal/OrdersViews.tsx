@@ -25,6 +25,7 @@ import {
   MapPin,
   Navigation,
   ExternalLink,
+  ArrowLeft,
 } from 'lucide-react';
 import { usePortalStore } from '../../portal/usePortalStore';
 import {
@@ -1095,8 +1096,15 @@ export const OrdersListView: React.FC<{
     updateCourierStatus,
     updateOrderTrackingDetails,
     markOrderReturnedWithRemark,
+    softDeleteOrders,
     showToast,
   } = usePortalStore();
+
+  const activeOperator =
+    state.moderators.find((m) => m.id === state.activeOperatorId) ||
+    state.moderators[0];
+  const isAdmin = activeOperator?.role === 'Lead Moderator';
+  const deletedOrdersCount = (state.deletedOrders || []).length;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>(initialStatusFilter);
@@ -1117,6 +1125,8 @@ export const OrdersListView: React.FC<{
   const [orderReturnRestock, setOrderReturnRestock] = useState(true);
   const [verifyTargetOrder, setVerifyTargetOrder] = useState<PortalOrder | null>(null);
   const [verifyCallNote, setVerifyCallNote] = useState('');
+  const [deleteTargetIds, setDeleteTargetIds] = useState<string[] | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
 
   // Order & Parcel Tracking Modal state
   const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
@@ -1447,7 +1457,15 @@ export const OrdersListView: React.FC<{
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('recycle-bin')}
+            title="View Deleted Orders Recycle Bin"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer tabular-nums"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Recycle Bin ({deletedOrdersCount})
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1524,6 +1542,18 @@ export const OrdersListView: React.FC<{
             >
               <Printer className="w-3.5 h-3.5" /> Print Shipping Stickers
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteReason('');
+                  setDeleteTargetIds([...selectedIds]);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete to Recycle Bin
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1949,6 +1979,19 @@ export const OrdersListView: React.FC<{
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteReason('');
+                            setDeleteTargetIds([order.id]);
+                          }}
+                          title="Admin Only: Delete Order to Recycle Bin"
+                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {mod && (
                         <span
                           title={`Moderator: ${mod.name}`}
@@ -2748,6 +2791,99 @@ export const OrdersListView: React.FC<{
           </div>
         );
       })()}
+      {/* Admin-Only Confirm Move to Recycle Bin Modal */}
+      {deleteTargetIds && deleteTargetIds.length > 0 && isAdmin && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDeleteTargetIds(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    অর্ডার ডিলিট করে Recycle Bin-এ পাঠান
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Admin Only ({activeOperator?.name}) · {deleteTargetIds.length}টি অর্ডার সিলেক্ট করা হয়েছে
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetIds(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs space-y-1 max-h-32 overflow-y-auto">
+              {state.orders
+                .filter((o) => deleteTargetIds.includes(o.id))
+                .map((o) => (
+                  <div key={o.id} className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      #{o.orderNumber} · {o.customerName}
+                    </span>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                      ৳{o.codAmountBDT.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                ডিলিট করার কারণ (ঐচ্ছিক নোট)
+              </label>
+              <input
+                type="text"
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                placeholder="যেমন: Duplicate order / Fake order / Customer cancelled"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+            </div>
+
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 rounded-xl px-3 py-2">
+              ডিলিট করলে ডেটা মুছে যাবে না — নিরাপদে <strong>Manage Order → Recycle Bin</strong>-এ জমা থাকবে এবং Admin চাইলে যেকোনো সময় Restore করতে পারবেন।
+            </p>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetIds(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = softDeleteOrders(deleteTargetIds, deleteReason);
+                  if (ok) {
+                    setSelectedIds((prev) =>
+                      prev.filter((id) => !deleteTargetIds.includes(id))
+                    );
+                  }
+                  setDeleteTargetIds(null);
+                  setDeleteReason('');
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Recycle Bin-এ পাঠান
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -3802,6 +3938,351 @@ export const OrderSettingsView: React.FC = () => {
           </div>
         ))}
       </div>
+    </div>
+  );
+};
+
+// ==================== RECYCLE BIN VIEW (ADMIN-ONLY SAFE ARCHIVE) ====================
+export const RecycleBinView: React.FC<{
+  onNavigate: (p: PortalPageId) => void;
+}> = ({ onNavigate }) => {
+  const {
+    state,
+    restoreDeletedOrders,
+    permanentlyDeleteFromRecycleBin,
+  } = usePortalStore();
+
+  const activeOperator =
+    state.moderators.find((m) => m.id === state.activeOperatorId) ||
+    state.moderators[0];
+  const isAdmin = activeOperator?.role === 'Lead Moderator';
+  const deletedOrders = state.deletedOrders || [];
+
+  const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmPermanentIds, setConfirmPermanentIds] = useState<string[] | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return deletedOrders;
+    return deletedOrders.filter((d) => {
+      const o = d.order;
+      return (
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q) ||
+        d.deletedBy.toLowerCase().includes(q) ||
+        (d.deleteReason || '').toLowerCase().includes(q)
+      );
+    });
+  }, [deletedOrders, search]);
+
+  const totalDeletedValueBDT = useMemo(
+    () => deletedOrders.reduce((sum, d) => sum + (d.order.codAmountBDT || 0), 0),
+    [deletedOrders]
+  );
+
+  const toggleAll = () => {
+    if (selectedIds.length === filtered.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filtered.map((d) => d.id));
+    }
+  };
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center shrink-0">
+            <Trash2 className="w-5 h-5" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                Order Recycle Bin (রিসাইকেল বিন)
+              </h1>
+              {isAdmin ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                  <ShieldCheck className="w-3 h-3" /> Admin Access ({activeOperator?.name})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-bold">
+                  <Lock className="w-3 h-3" /> Locked · Admin Only
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              ডিলিট করা সব অর্ডার এখানে নিরাপদে সংরক্ষিত থাকে — শুধুমাত্র Admin Restore বা স্থায়ীভাবে Delete করতে পারবেন
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('orders')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Orders
+          </button>
+          {isAdmin && deletedOrders.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmPermanentIds(deletedOrders.map((d) => d.id))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Empty Recycle Bin
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Admin-Only Protection Notice for Staff */}
+      {!isAdmin && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">
+              অর্ডার ডিলিট, Restore ও স্থায়ী Delete শুধুমাত্র Admin-এর জন্য সংরক্ষিত
+            </p>
+            <p className="text-[11px] opacity-90 mt-0.5">
+              বর্তমান অপারেটর: <strong>{activeOperator?.name}</strong> ({activeOperator?.role})। Staff বা Moderator কোনো অর্ডার ডিলিট বা Recycle Bin থেকে মুছে ফেলতে পারবেন না।
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Summary KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4">
+          <span className="text-xs font-semibold text-slate-500">Recycle Bin-এ মোট অর্ডার</span>
+          <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1 tabular-nums">
+            {deletedOrders.length}টি
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4">
+          <span className="text-xs font-semibold text-slate-500">ডিলিট করা অর্ডারের মোট মূল্য</span>
+          <p className="text-2xl font-extrabold text-rose-600 mt-1 tabular-nums">
+            ৳{totalDeletedValueBDT.toLocaleString()}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4">
+          <span className="text-xs font-semibold text-slate-500">সর্বশেষ ডিলিট করেছেন</span>
+          <p className="text-sm font-bold text-slate-900 dark:text-white mt-2">
+            {deletedOrders[0]
+              ? `${deletedOrders[0].deletedBy} · ${formatRelativeTime(deletedOrders[0].deletedAt)}`
+              : 'কোনো ডিলিট রেকর্ড নেই'}
+          </p>
+        </div>
+      </div>
+
+      {/* Search & Bulk Actions */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative min-w-[240px] flex-1 max-w-md">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Order #, কাস্টমার নাম, ফোন বা ডিলিটের কারণ খুঁজুন..."
+            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none"
+          />
+        </div>
+
+        {isAdmin && selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              {selectedIds.length}টি সিলেক্টেড:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                restoreDeletedOrders(selectedIds);
+                setSelectedIds([]);
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Restore Selected
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmPermanentIds([...selectedIds])}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete Forever
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-x-auto">
+        <table className="w-full text-left border-collapse min-w-[900px]">
+          <thead>
+            <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              {isAdmin && (
+                <th className="py-3 pl-4 pr-2 w-8">
+                  <input
+                    type="checkbox"
+                    checked={filtered.length > 0 && selectedIds.length === filtered.length}
+                    onChange={toggleAll}
+                    className="rounded border-slate-300 cursor-pointer"
+                  />
+                </th>
+              )}
+              <th className="py-3 px-3">Order</th>
+              <th className="py-3 px-3">Customer</th>
+              <th className="py-3 px-3">Products & COD</th>
+              <th className="py-3 px-3">Deleted By & Time</th>
+              <th className="py-3 px-3">Reason / Note</th>
+              <th className="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {filtered.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={isAdmin ? 7 : 6}
+                  className="py-12 text-center text-slate-400"
+                >
+                  Recycle Bin একদম খালি আছে। ডিলিট করা কোনো অর্ডার এখানে জমা হবে।
+                </td>
+              </tr>
+            ) : (
+              filtered.map((entry) => {
+                const o = entry.order;
+                return (
+                  <tr key={entry.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    {isAdmin && (
+                      <td className="py-3.5 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(entry.id)}
+                          onChange={() => toggleOne(entry.id)}
+                          className="rounded border-slate-300 cursor-pointer"
+                        />
+                      </td>
+                    )}
+                    <td className="py-3.5 px-3">
+                      <p className="font-bold text-slate-900 dark:text-white">#{o.orderNumber}</p>
+                      <span className="inline-block mt-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase">
+                        {o.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <p className="font-semibold text-slate-900 dark:text-white">{o.customerName}</p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">{o.customerPhone}</p>
+                      <p className="text-[11px] text-slate-400 truncate max-w-[210px]">{o.address}</p>
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <p className="font-bold text-slate-900 dark:text-white tabular-nums">
+                        ৳{o.codAmountBDT.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                        {o.items.map((it) => `${it.productName} ×${it.quantity}`).join(', ')}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">
+                        {entry.deletedBy}
+                      </p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        {formatOrderDateTime(entry.deletedAt)}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-3 max-w-[200px] text-slate-600 dark:text-slate-300">
+                      {entry.deleteReason || '—'}
+                    </td>
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      {isAdmin ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => restoreDeletedOrders([entry.id])}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Restore
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmPermanentIds([entry.id])}
+                            title="Permanently Delete"
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                          <Lock className="w-3 h-3" /> Admin Only
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Permanent Delete Confirm Modal */}
+      {confirmPermanentIds && confirmPermanentIds.length > 0 && isAdmin && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setConfirmPermanentIds(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  স্থায়ীভাবে ডিলিট করবেন?
+                </h3>
+                <p className="text-[11px] text-rose-600">
+                  {confirmPermanentIds.length}টি অর্ডার Recycle Bin থেকে চিরতরে মুছে যাবে — আর ফিরিয়ে আনা যাবে না!
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmPermanentIds(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  permanentlyDeleteFromRecycleBin(confirmPermanentIds);
+                  setSelectedIds((prev) =>
+                    prev.filter((id) => !confirmPermanentIds.includes(id))
+                  );
+                  setConfirmPermanentIds(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                হ্যাঁ, স্থায়ীভাবে মুছুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
